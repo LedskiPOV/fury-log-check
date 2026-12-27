@@ -56,6 +56,10 @@ jobs:
         env: { PUBLIC_ID: '${{ vars.WCL_PUBLIC_CLIENT_ID }}' }
         run: |
           mkdir _site && cp -r index.html style.css app.js core data _site/
+          # A version on every file, so browsers never mix an old script with a new page.
+          V=$(git rev-parse --short HEAD)
+          sed -i -E "s#(href|src)=\"(style\.css|app\.js)\"#\1=\"\2?v=$V\"#" _site/index.html
+          sed -i -E "s#from '(\./[a-z/]+\.js)'#from '\1?v=$V'#" _site/app.js _site/core/*.js
           node -e 'require("fs").writeFileSync("_site/config.json", JSON.stringify({ clientId: process.env.PUBLIC_ID || "" }))'
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
