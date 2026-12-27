@@ -73,9 +73,9 @@ function stances(f) {
 function drawDetail() {
   const b = BOSS_BY_ID.get(boss), f = best(set(), boss), o = other(), list = ten(boss);
   if (!f) {
-    const r = aplAt(apl, 'yours', 150, 1);
+    const md = k => { const v = list.map(x => x.s[k]).sort((x, y) => x - y); return v[v.length >> 1]; }, tg = md('targets') || 1, secs = md('dur') || 150, r = aplAt(apl, 'yours', secs, tg);
     $('detail').innerHTML = hero(b, `${pic(art(b.id, 'icon'), esc(b.name[0]), 'l')}<div><h2>${esc(b.name)}</h2><p style="color:var(--ink)">${set() ? 'No attempt on this boss in this log.' : 'Paste a link or open your log file to rate your kill.'}</p></div>`) +
-      `<div class="card" style="margin-top:20px"><div class="ch"><h3>What good looks like</h3><span class="soft">Presses per minute, one target</span></div>${head(['', o ? 'Top 10' : '', 'APL v5'])}${ORDER.filter(k => k !== 'ex' && k !== 'op').map(k => { const t = o?.s.parts[k]?.you; return `<div class="ab good">${icon(k)}<strong>${LABEL[k]}</strong><div class="bar"><i style="width:${100 * r[k] / r.dump}%"></i></div><span></span><span class="v">${o ? n1(t) : ''}</span><span class="v y">${n1(r[k])}</span></div>`; }).join('')}</div>`;
+      `<div class="card" style="margin-top:20px"><div class="ch"><h3>What good looks like</h3><span class="soft">Presses per minute, ${mmss(secs)} fight, ${tg === 1 ? 'one target' : `${tg} targets on average`}</span></div>${head(['', o ? 'Top 10' : '', 'APL v5'])}${ORDER.filter(k => k !== 'ex' && k !== 'op' && r[k] > 0.4).map(k => { const t = o?.s.parts[k]?.you; return `<div class="ab good">${icon(k)}<strong>${LABEL[k]}</strong><div class="bar"><i style="width:${100 * r[k] / r.dump}%"></i></div><span></span><span class="v">${o ? n1(t) : ''}</span><span class="v y">${n1(r[k])}</span></div>`; }).join('')}</div>`;
     return;
   }
   const tips = advice(f).slice(0, 3), stat = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`;
