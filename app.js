@@ -30,46 +30,70 @@ function addSet(player, source, fights, extra = {}) {
   versus = 'top'; store.set('sets', sets); store.set('cur', cur); draw();
 }
 
+/* Pictures come from Wowhead and Warcraft Logs. If one fails to load, its letters stay visible. */
+const ICON = { bt: ['spell_nature_bloodlust', 'BT'], ww: ['ability_whirlwind', 'WW'], dump: ['ability_rogue_ambush', 'HS'], ex: ['inv_sword_48', 'EX'], op: ['ability_meleedamage', 'OP'], ham: ['ability_shockwave', 'HA'], ss: ['inv_spear_01', 'SS'], rs: ['ability_warrior_bloodfrenzy', 'RS'],
+  dw: ['spell_shadow_deathpact', 'DW'], reck: ['ability_criticalstrike', 'RE'], rage: ['inv_potion_125', 'MR'], battle: ['ability_warrior_offensivestance', 'BS'], zerk: ['ability_racial_avatar', 'ZS'], dead: ['ability_rogue_feigndeath', '!'], range: ['ability_rogue_sprint', 'GO'], fury: ['ability_warrior_innerrage', 'F'] };
+const pic = (src, a, cls = '') => `<span class="ic ${cls}" aria-hidden="true">${a}<img src="${src}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+const icon = (k, cls) => pic(`https://wow.zamimg.com/images/wow/icons/large/${ICON[k][0]}.jpg`, ICON[k][1], cls);
+const art = (id, kind) => `https://assets.rpglogs.com/img/warcraft/bosses/${Number(id)}-${kind}.jpg`;
+document.addEventListener('error', e => { if (e.target.matches?.('.ic img')) e.target.remove(); }, true);
+const tier = n => n == null ? 'none' : n >= 85 ? 'good' : n >= 70 ? 'mid' : 'low';
+const partTier = p => p.ratio >= .9 ? 'good' : p.ratio >= .7 ? 'mid' : 'low';
+const n1 = x => x == null ? '–' : x >= 10 ? Math.round(x) : Math.round(x * 10) / 10;
+
 function drawStrip() {
   const s = set();
-  $('sets').innerHTML = sets.map(x => `<button class="chip" data-set="${esc(x.id)}" aria-pressed="${x === s}">${esc(x.player)}, ${esc(x.source)}</button><button class="x" data-drop="${esc(x.id)}" aria-label="Remove ${esc(x.player)}, ${esc(x.source)}">Remove</button>`).join('') || '<p class="soft">No log open yet. Pick a boss to see what APL v5 does on it.</p>';
+  $('sets').innerHTML = sets.map(x => `<div class="set"><button data-set="${esc(x.id)}" aria-pressed="${x === s}">${esc(x.player)}<br>${esc(x.source)}</button><button class="x" data-drop="${esc(x.id)}" aria-label="Remove ${esc(x.player)}, ${esc(x.source)}">Remove</button></div>`).join('');
+  const keep = [...document.querySelectorAll('.bosses')].map(e => e.scrollLeft);
   $('strip').innerHTML = [...new Set(BOSSES.map(b => b.raid))].map(r => `<h3>${esc(r)}</h3><div class="bosses">${BOSSES.filter(b => b.raid === r).map(b => {
-    const f = best(s, b.id); return `<button class="boss" data-boss="${b.id}" aria-pressed="${b.id === boss}"><span>${esc(b.name)}</span><b>${f ? f.score ?? '–' : '–'}</b><small>${f ? `${f.dps} DPS${f.kill ? '' : '<br>wipe'}` : ''}</small>${f ? `<i style="width:${Number(f.score) || 0}%"></i>` : ''}</button>`; }).join('')}</div>`).join('');
+    const f = best(s, b.id), sub = f ? `${f.dps} DPS${f.kill ? '' : ', wipe'}` : ''; return `<button class="boss" data-boss="${b.id}" aria-pressed="${b.id === boss}">${pic(art(b.id, 'icon'), esc(b.name[0]))}<span class="n">${esc(b.name)}${sub ? `<small>${sub}</small>` : ''}</span>${f ? `<span class="pill ${tier(f.score)}">${f.score ?? '–'}</span>` : ''}</button>`; }).join('')}</div>`).join('');
+  document.querySelectorAll('.bosses').forEach((e, i) => { e.scrollLeft = keep[i] || 0; });
 }
-const verdict = n => n >= 92 ? 'Close to the APL.' : n >= 82 ? 'Strong, with a few presses missing.' : n >= 70 ? 'Solid, with clear room to gain.' : n >= 55 ? 'A lot of damage is left in the rotation.' : 'Well below what the APL presses.';
+const verdict = n => n == null ? 'Too short to rate' : n >= 92 ? 'Close to the APL' : n >= 85 ? 'Strong play' : n >= 70 ? 'Solid, with room to gain' : n >= 55 ? 'A lot of damage is left in the rotation' : 'Far below the APL';
 
-function other(f) { // what the tan marks stand for
-  const list = ten(boss);
+function other() { // what the third column stands for
+  const list = ten(boss), f = best(set(), boss);
   if (versus.startsWith('p:')) { const p = list.find(x => x.key === versus.slice(2)); if (p) return { name: p.player, s: p.s }; }
   if (versus.startsWith('s:')) { const x = sets.find(y => y.id === versus.slice(2)), b = best(x, boss); if (b && b !== f) return { name: x.player, s: b }; }
-  const m = middle(list.map(x => x.s)); return m ? { name: 'Top 10 middle', s: m } : null;
+  const m = middle(list.map(x => x.s)); return m ? { name: 'Top 10', s: m } : null;
 }
-function lanes(f) {
-  const lane = (n, ts, len) => `<div class="lane"><span>${n}</span><div role="img" aria-label="${n}: ${ts.length ? ts.map(mmss).join(', ') : 'not used'}">${f.execAt != null ? `<span class="z" style="width:${100 * (1 - f.execAt / f.dur)}%"></span>` : ''}${ts.map(t => `<span class="c" style="left:${100 * t / f.dur}%;width:${100 * Math.min(len, f.dur - t) / f.dur}%"></span>`).join('')}</div></div>`;
-  return `<div class="cd"><h3>Cooldowns over the fight</h3>${lane('Death Wish', f.cds.dw, 30)}${lane('Recklessness', f.cds.reck, 15)}${lane('Mighty Rage', f.cds.rage, 20)}<p class="soft">The lighter end is your Execute phase.</p></div>`;
+const ORDER = ['bt', 'ww', 'dump', 'ex', 'op', 'ham', 'ss', 'rs'];
+const UNIT = { op: 'share of dodges used', ex: 'per minute in Execute' };
+const hero = (b, inner, cls = '') => `<div class="card hero ${cls}"><div class="bg" style="background-image:url(${art(b.id, 'tile')})"></div><div class="hin">${inner}</div></div>`;
+const head = (cols) => `<div class="ab h"><i></i><i></i><i class="bar" style="background:none"></i>${cols.map(c => `<span>${esc(c)}</span>`).join('')}</div>`;
+
+function cooldowns(f) {
+  const lane = (k, n, ts, len) => `<div class="lane">${icon(k, 's')}<span class="ln">${n}</span><div class="track" role="img" aria-label="${n}: ${ts.length ? ts.map(mmss).join(', ') : 'not used'}">${f.execAt != null ? `<span class="z" style="width:${100 * (1 - f.execAt / f.dur)}%"></span>` : ''}${ts.map(t => `<span class="c" style="left:${100 * t / f.dur}%;width:${100 * Math.min(len, f.dur - t) / f.dur}%">${mmss(t)}</span>`).join('')}</div></div>`;
+  return `<div class="card"><h3>Cooldowns</h3>${lane('dw', 'Death Wish', f.cds.dw, 30)}${lane('reck', 'Recklessness', f.cds.reck, 15)}${lane('rage', 'Mighty Rage', f.cds.rage, 20)}<div class="axis"><span>0:00</span><span>${mmss(f.dur)}</span></div><p class="soft" style="margin-top:8px">Red is your Execute phase.${f.cds.dw.length ? ` Last Death Wish had ${f.dur - f.cds.dw.at(-1)}s of fight left.` : ''}</p></div>`;
+}
+function stances(f) {
+  const s = f.stance, row = (n, t) => `<div class="st"><b>${n}</b><span>${t}</span></div>`;
+  return `<div class="card"><h3>${icon('battle', 's')}Stance swaps</h3>${row(s.perMin, 'swaps a minute')}${row(s.visits, 'trips to Battle Stance')}${row(s.full, 'trips with 2 or more abilities used')}${row(s.empty, 'trips with nothing used')}</div>`;
 }
 function drawDetail() {
-  const b = BOSS_BY_ID.get(boss), f = best(set(), boss);
+  const b = BOSS_BY_ID.get(boss), f = best(set(), boss), o = other(), list = ten(boss);
   if (!f) {
-    const r = aplAt(apl, 'yours', 150, 1), rows = [['bt', r.bt], ['ww', r.ww], ['dump', r.dump], ['ham', r.ham], ['op', r.op], ['rs', r.rs], ['ss', r.ss]], hi = Math.max(...rows.map(x => x[1]));
-    $('detail').innerHTML = `<h2>${esc(b.name)}</h2><p class="soft" style="margin:8px 0 18px">${set() ? 'This log has no attempt on this boss.' : 'Open a log to rate your kill.'} APL v5 on one target in a 2:30 fight does about ${Math.round(r.dps)} DPS in Led Ski's gear, with these presses per minute.</p>${rows.map(([k, v]) => `<div class="m"><div><strong>${LABEL[k]}</strong><span>${v.toFixed(1)}</span></div><div class="bar"><i style="width:${100 * v / hi}%"></i></div></div>`).join('')}`;
+    const r = aplAt(apl, 'yours', 150, 1);
+    $('detail').innerHTML = hero(b, `${pic(art(b.id, 'icon'), esc(b.name[0]), 'l')}<div><h2>${esc(b.name)}</h2><p style="color:var(--ink)">${set() ? 'No attempt on this boss in this log.' : 'Paste a link or open your log file to rate your kill.'}</p></div>`) +
+      `<div class="card" style="margin-top:20px"><div class="ch"><h3>What good looks like</h3><span class="soft">Presses per minute, one target</span></div>${head(['', o ? 'Top 10' : '', 'APL v5'])}${ORDER.filter(k => k !== 'ex' && k !== 'op').map(k => { const t = o?.s.parts[k]?.you; return `<div class="ab good">${icon(k)}<strong>${LABEL[k]}</strong><div class="bar"><i style="width:${100 * r[k] / r.dump}%"></i></div><span></span><span class="v">${o ? n1(t) : ''}</span><span class="v y">${n1(r[k])}</span></div>`; }).join('')}</div>`;
     return;
   }
-  const o = other(f), list = ten(boss), tips = advice(f), dw = f.cds.dw.at(-1);
+  const tips = advice(f).slice(0, 3), stat = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`;
   const opts = [['top', list.length ? 'Middle of the top 10' : 'Top 10 (not loaded yet)'], ...list.map(p => ['p:' + p.key, `${p.rank}. ${p.player}, ${p.s.dps} DPS`]), ...sets.filter(s => s !== set() && best(s, boss)).map(s => ['s:' + s.id, `${s.player}, ${s.source}`])];
-  $('detail').innerHTML = `<div class="head"><div class="big">${f.score ?? '–'}</div><div><h2>${esc(b.name)}</h2><p>${verdict(f.score)}</p>
-    <div class="facts"><span><b>${f.dps}</b> DPS</span><span><b>${mmss(f.dur)}</b> ${f.kill ? 'kill' : 'wipe'}</span><span><b>${f.uptime}%</b> on target</span><span><b>${f.targets}</b> targets on average</span>${o ? `<span>${esc(o.name)}: <b>${o.s.dps}</b> DPS, rating <b>${o.s.score}</b></span>` : ''}<span>APL v5 in Led Ski's gear: <b>${f.aplDps}</b> DPS</span>${f.link ? `<a href="${esc(f.link)}">Open on Warcraft Logs</a>` : ''}</div></div></div>
-  <div class="cols"><div><div class="pickrow"><label for="versus">Compare with</label><select id="versus">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === versus ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
-    <div class="key"><span>${esc(f.player)}</span><span class="a">APL v5</span>${o ? `<span class="t">${esc(o.name)}</span>` : ''}</div>
-    ${Object.entries(f.parts).map(([k, p]) => { const t = o?.s.parts?.[k]?.you, hi = Math.max(p.you, p.apl, t || 0) * 1.04, u = k === 'op' ? '%' : ''; return `<div class="m"><div><strong>${LABEL[k]}</strong><span>${p.you}${u} <span class="soft">${esc(p.unit.replace('% ', ''))} · APL ${p.apl}${u}${t != null ? ` · ${esc(o.name)} ${t}${u}` : ''}</span></span></div><div class="bar"><i style="width:${100 * p.you / hi}%"></i><u style="left:${100 * p.apl / hi}%"></u>${t != null ? `<u class="t" style="left:${100 * t / hi}%"></u>` : ''}</div></div>`; }).join('')}</div>
-  <div><h3>Fix first</h3>${tips.length ? `<ol>${tips.slice(0, 6).map(t => `<li><b>${esc(t.t)}</b><em>${t.dps > 1 && t.dps < 900 ? `~${t.dps} DPS` : ''}</em><p>${esc(t.d)}</p></li>`).join('')}</ol>` : '<p class="soft" style="margin-top:10px">Nothing stands out. The rest is gear, buffs and kill speed.</p>'}
-    <p class="soft" style="margin-top:14px">${f.stance.perMin} stance swaps a minute. ${f.stance.full} of ${f.stance.visits} Battle Stance trips used two or more abilities.${dw != null ? ` Last Death Wish with ${f.dur - dw}s left.` : ''}</p>${lanes(f)}</div></div>`;
+  const isTop = o?.name === 'Top 10';
+  $('detail').innerHTML = hero(b, `<div class="ring" style="--v:${Number(f.score) || 0}" role="img" aria-label="Rating ${f.score} of 100"><b>${f.score ?? '–'}</b><span>of 100</span></div><div><h2>${esc(b.name)}</h2><p>${verdict(f.score)}</p>${f.link ? `<a href="${esc(f.link)}">See it on Warcraft Logs</a>` : ''}</div>
+    <div class="stats">${stat(f.dps, 'your DPS')}${o ? stat(o.s.dps, `${esc(o.name)} DPS`) + stat(o.s.score, `${esc(o.name)} rating`) : ''}${stat(mmss(f.dur), f.kill ? 'kill time' : 'wipe')}${stat(f.uptime + '%', 'time on target')}${stat(f.targets, f.targets === 1 ? 'target' : 'targets on average')}</div>`, tier(f.score)) + `
+  <div class="card" style="margin-top:20px"><h2>Fix first</h2>${tips.length ? `<ul class="fix">${tips.map(t => `<li>${icon(t.k)}<b>${esc(t.t)}${t.dps > 1 && t.dps < 900 ? `<em>about +${t.dps} DPS</em>` : ''}</b><p>${esc(t.d)}</p></li>`).join('')}</ul>` : '<p class="soft" style="margin-top:10px">Nothing stands out. The rest is gear, buffs and kill speed.</p>'}</div>
+  <div class="card" style="margin-top:20px"><div class="ch"><h2>Abilities</h2><label for="versus">Compare with <select id="versus">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === versus ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
+    ${head(['You', o ? (isTop ? 'Top 10' : 'Them') : '', 'APL v5'])}${ORDER.filter(k => f.parts[k]).map(k => { const p = f.parts[k], t = o?.s.parts?.[k]?.you, u = k === 'op' ? '%' : '', hi = Math.max(p.you, p.apl) * 1.02; return `<div class="ab ${partTier(p)}">${icon(k)}<strong>${LABEL[k]}<small>${UNIT[k] || 'per minute'}</small></strong><div class="bar"><i style="width:${100 * p.you / hi}%"></i><u style="left:${100 * p.apl / hi}%"></u></div><span class="v y">${n1(p.you)}${u}</span><span class="v">${o ? n1(t) + (t != null ? u : '') : ''}</span><span class="v">${n1(p.apl)}${u}</span></div>`; }).join('')}</div>
+  <div class="two" style="margin-top:20px">${cooldowns(f)}${stances(f)}</div>`;
 }
 function drawBoard() {
-  const list = ten(boss), mine = best(set(), boss), b = BOSS_BY_ID.get(boss), per = (s, k) => s.parts[k] ? s.parts[k].you + (k === 'op' ? '%' : '') : '–', left = s => s.cds.dw.length ? s.dur - s.cds.dw.at(-1) + 's' : 'none';
-  const row = (n, name, s, extra, me) => `<tr${me ? ' class="me"' : ''}><td>${n}</td><td>${name}</td><td>${s.dps}</td><td>${mmss(s.dur)}</td><td>${s.score}</td><td>${per(s, 'bt')}</td><td>${per(s, 'ww')}</td><td>${per(s, 'dump')}</td><td>${per(s, 'op')}</td><td>${per(s, 'ham')}</td><td>${s.stance.perMin}</td><td>${left(s)}</td><td>${extra}</td></tr>`;
-  $('board').innerHTML = `<h2>Best fury parses on ${esc(b.name)}</h2>` + (list.length ? `<p class="soft" style="margin-top:6px">Updated ${new Date(top.bosses[boss].at || top.updated).toLocaleString()}. Refreshed once a day.</p><div class="scroll"><table><thead><tr><th>Rank</th><th>Player</th><th>DPS</th><th>Time</th><th>Rating</th><th>BT/min</th><th>WW/min</th><th>HS+Cl/min</th><th>Overpower</th><th>Ham/min</th><th>Swaps/min</th><th>DW left</th><th></th></tr></thead><tbody>${list.map(p => row(p.rank, `<a href="${esc(p.s.link)}">${esc(p.player)}</a> <span class="soft">${esc(p.region)}</span>`, p.s, mine ? `<button data-vs="${esc(p.key)}">Compare</button>` : '')).join('')}${mine ? row('You', esc(mine.player), mine, '', true) : ''}</tbody></table></div>`
-    : '<div class="empty"><p>The top 10 is not loaded yet. It fills in after the first daily update from Warcraft Logs.</p></div>');
+  const list = ten(boss), mine = best(set(), boss), b = BOSS_BY_ID.get(boss), per = (s, k) => s.parts[k] ? n1(s.parts[k].you) + (k === 'op' ? '%' : '') : '–', left = s => s.cds.dw.length ? s.dur - s.cds.dw.at(-1) + 's' : 'none';
+  const cols = ['bt', 'ww', 'dump', 'ex', 'op', 'ham'];
+  const row = (n, name, s, extra, me) => `<tr${me ? ' class="me"' : ''}><td>${n}</td><td>${name}</td><td><span class="pill ${tier(s.score)}">${s.score ?? '–'}</span></td><td>${s.dps}</td><td>${mmss(s.dur)}</td>${cols.map(k => `<td>${per(s, k)}</td>`).join('')}<td>${left(s)}</td><td>${extra}</td></tr>`;
+  $('board').innerHTML = `<div class="card"><h2>Top 10 on ${esc(b.name)}</h2>` + (list.length ? `<p class="soft" style="margin-top:6px">Abilities are per minute, Overpower is the share of dodges used. Updated ${esc(new Date(top.bosses[boss].at || top.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }))}, refreshed daily.</p><div class="scroll"><table><thead><tr><th></th><th>Player</th><th>Rating</th><th>DPS</th><th>Time</th>${cols.map(k => `<th title="${LABEL[k]}">${icon(k, 's')}<span class="sr">${LABEL[k]}</span></th>`).join('')}<th title="Seconds left at the last Death Wish">${icon('dw', 's')}left</th><th></th></tr></thead><tbody>${mine ? row('You', esc(mine.player), mine, '', true) : ''}${list.map(p => row(p.rank, `<a href="${esc(p.s.link)}">${esc(p.player)}</a> <span class="soft">${esc(p.region)}</span>`, p.s, mine ? `<button data-vs="${esc(p.key)}">Compare</button>` : '')).join('')}</tbody></table></div>`
+    : '<p class="soft" style="margin-top:10px">This boss fills in after the next update from Warcraft Logs.</p>') + '</div>';
 }
 function draw() { drawStrip(); drawDetail(); drawBoard(); }
 
@@ -125,7 +149,7 @@ async function openFile(file) {
 
 $('form').addEventListener('submit', e => { e.preventDefault(); guard(() => openLink($('link').value)); });
 $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) guard(() => openFile(f)); });
-const zone = document.querySelector('.top');
+const zone = $('top');
 for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { e.preventDefault(); zone.classList.toggle('over', t === 'dragover'); if (t === 'drop' && e.dataTransfer.files[0]) guard(() => openFile(e.dataTransfer.files[0])); });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-boss],[data-set],[data-drop],[data-vs]'); if (!t) return; const d = t.dataset;
@@ -138,6 +162,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => { if (e.target.id === 'versus') { versus = e.target.value; drawDetail(); $('versus').focus(); } });
 
 $('fine').textContent = `APL ${apl.version}, simmed in ${apl.engine} on ${apl.built}. DPS gains are rough. Log data belongs to Warcraft Logs and its players. Log files are read in your browser and never uploaded.`;
+document.querySelectorAll('[data-ic]').forEach(e => { e.outerHTML = icon('fury'); });
 draw();
 await guard(async () => {
   const a = config.clientId ? await finishConnect(config.clientId, here) : null;

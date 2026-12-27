@@ -4,39 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fury log check</title>
-<meta name="claude:search" content="A fury warrior log analyzer for World of Warcraft: Forever. Open a combat log file or paste a Warcraft Logs link and each boss kill gets a 0 to 100 rotation rating against a WoWSims APL, next to the ten best parses on that boss. Dark red page with a strip of bosses, bars for each ability and a cooldown timeline. Similar to WoWAnalyzer or a parse checker.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<meta name="claude:search" content="A fury warrior log analyzer for World of Warcraft: Forever. Open a combat log file or paste a Warcraft Logs link and each boss kill gets a 0 to 100 rotation rating against a WoWSims APL, next to the ten best parses on that boss. Dark page with a boss list with portraits, spell icons, colour-coded ability bars and a cooldown timeline. Similar to WoWAnalyzer or a parse checker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="band top">
-  <div class="wrap">
-    <h1>Fury log check</h1>
-    <p class="lede">Rate every boss against APL v5 and the ten best fury parses.</p>
-    <form id="form">
-      <label for="link">Warcraft Logs link</label>
-      <div class="row">
-        <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="https://forever.warcraftlogs.com/reports/…">
-        <button id="go" type="submit">Rate this log</button>
-        <label class="btn" for="file">Open a log file</label>
-        <input id="file" type="file" accept=".txt,text/plain">
-      </div>
-    </form>
-    <p id="status" role="status"></p>
-    <div id="pick"></div>
-  </div>
+<header id="top">
+  <div class="brand"><span class="ic" data-ic="ability_warrior_innerrage" data-a="F"></span><h1>Fury log check</h1></div>
+  <form id="form">
+    <label for="link" class="sr">Warcraft Logs link</label>
+    <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="Paste a Warcraft Logs link">
+    <button id="go" class="main" type="submit">Rate log</button>
+    <input id="file" type="file" accept=".txt,text/plain"><label class="btn" for="file">Open log file</label>
+  </form>
+  <div class="msg"><p id="status" role="status"></p><div id="pick"></div></div>
 </header>
-<main>
-  <section class="band sets"><div class="wrap"><div id="sets"></div><div id="strip"></div></div></section>
-  <section class="band"><div class="wrap" id="detail"></div></section>
-  <section class="band board"><div class="wrap" id="board"></div></section>
-</main>
-<footer class="band"><div class="wrap">
-  <h2>How the rating works</h2>
-  <p>Each ability is compared with how often APL v5 presses it in WoWSims, for the same fight length and number of targets. Time out of melee range is left out of the rates and shown on its own. Abilities count by how much DPS they are worth, so Bloodthirst and Whirlwind weigh the most.</p>
-  <p>Overpower is judged on the dodges you got. Execute is judged on the last stretch of the fight. The rating does not look at gear, so a well-geared player can out-damage someone with a higher rating.</p>
-  <p id="fine"></p>
-</div></footer>
+<div class="app">
+  <nav id="side" aria-label="Bosses"><div id="sets"></div><div id="strip"></div></nav>
+  <main>
+    <section id="detail"></section>
+    <section id="board"></section>
+    <details id="how"><summary>How the rating works</summary>
+      <p>Each ability is compared with how often APL v5 presses it in WoWSims, for the same fight length and number of targets. Time out of melee range is left out and shown on its own.</p>
+      <p>Abilities count by how much DPS they are worth, so Bloodthirst and Whirlwind weigh the most. Overpower is judged on the dodges you got, and Execute on the last stretch of the fight.</p>
+      <p>Gear is not part of the rating, so a well-geared player can out-damage someone with a higher rating.</p>
+      <p id="fine"></p>
+    </details>
+  </main>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

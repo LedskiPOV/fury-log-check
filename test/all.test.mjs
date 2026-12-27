@@ -18,7 +18,7 @@ export function fake({ dur = 180, k = 1, op = 1, boss = 3337, player = 'Test Fur
   return { boss, name: 'Bandalar, Summit Guardian', player, dur: D, kill: true, casts, hits, death: null };
 }
 test('playing at the APL rate rates about 100', () => { const s = score(fake(), apl); assert.ok(s.score >= 97, s.score); assert.equal(s.targets, 1); assert.equal(s.uptime, 100); assert.equal(s.parts.op.you, 100); assert.equal(advice(s).length, 0, JSON.stringify(advice(s))); });
-test('half the presses rates about half, and says why', () => { const s = score(fake({ k: .5, op: .5 }), apl); assert.ok(s.score > 40 && s.score < 60, s.score); assert.ok(advice(s).some(a => a.t.startsWith('Overpower on 50%'))); });
+test('half the presses rates about half, and says why', () => { const s = score(fake({ k: .5, op: .5 }), apl); assert.ok(s.score > 40 && s.score < 60, s.score); assert.ok(advice(s).some(a => a.t === 'More Overpower' && a.d.includes('50%'))); });
 test('benchmarks are read between points', () => { assert.equal(aplAt(apl, 'yours', 180, 1).dps, 1037); assert.ok(Math.abs(aplAt(apl, 'yours', 150, 1).dps - 1045.45) < .1); assert.equal(aplAt(apl, 'yours', 900, 9).dps, 1549.6); });
 test('links', () => { assert.deepEqual(parseLink('https://forever.warcraftlogs.com/reports/wxpDvN4XM7tkQWVF?fight=1&type=damage-done&source=13'), { code: 'wxpDvN4XM7tkQWVF', fight: '1', source: 13 }); assert.equal(parseLink('hello'), null); assert.equal(parseLink('https://forever.warcraftlogs.com/character/us/pvp/nova%20nova'), null); });
 

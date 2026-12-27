@@ -116,24 +116,24 @@ export function score(f, apl, set = 'yours') {
 /** Plain-language things to fix, biggest first. */
 export function advice(s) {
   const out = [];
-  if (s.death) out.push({ dps: 999, t: `Died at ${mmss(s.death)} of ${mmss(s.dur)}`, d: 'Everything after this is lost damage. Fix this first.' });
-  if (s.uptime < 92) out.push({ dps: Math.round(s.dps * (95 - s.uptime) / 100), t: `On target ${s.uptime}% of the fight`, d: 'Time out of melee costs more than any rotation mistake. Some of it may be the boss.' });
+  if (s.death) out.push({ k: 'dead', dps: 999, t: `Died at ${mmss(s.death)} of ${mmss(s.dur)}`, d: 'Everything after this is lost damage. Fix this first.' });
+  if (s.uptime < 92) out.push({ k: 'range', dps: Math.round(s.dps * (95 - s.uptime) / 100), t: `On target ${s.uptime}% of the fight`, d: 'Time out of melee costs more than any rotation mistake. Some of it may be the boss.' });
   const why = {
     bt: 'Press it as soon as it is ready. If rage is the reason, queue fewer Heroic Strikes when it is about to come up.',
     ww: 'Use it on cooldown, during Execute too.',
     dump: s.targets > 1.5 ? 'With 2+ targets, queue Cleave from 25 rage.' : 'Queue Heroic Strike from 35 rage.',
     ex: 'Press Execute at once in the last 20%. Do not pool rage.',
-    op: 'Swap for a dodge at 35 rage or less.',
+    op: `You used ${s.parts.op?.you}% of the dodges you got. Swap for one at 35 rage or less.`,
     ham: 'Use it in empty globals while Bloodthirst and Whirlwind are both on cooldown. It procs Windfury.',
     ss: 'Use it while both main cooldowns are away, at 35 rage or less.',
     rs: 'Press it before Hamstring when both main cooldowns are away.',
   };
   for (const [k, p] of Object.entries(s.parts)) if (p.dps >= 2 && p.ratio < 0.93)
-    out.push({ dps: p.dps, t: k === 'op' ? `Overpower on ${p.you}% of dodges` : `${LABEL[k]}: ${p.you} ${p.unit}, APL ${p.apl}`, d: why[k], kind: VALUE[k][1] });
-  if (s.stance.visits >= 4 && s.stance.empty / s.stance.visits > 0.1) out.push({ dps: 1, t: `${s.stance.empty} of ${s.stance.visits} Battle Stance trips used nothing`, d: 'Only swap when Overpower, Spearing Strike or Rend is ready to press.' });
+    out.push({ k, dps: p.dps, t: `More ${LABEL[k]}`, d: why[k], kind: VALUE[k][1] });
+  if (s.stance.visits >= 4 && s.stance.empty / s.stance.visits > 0.1) out.push({ k: 'battle', dps: 1, t: `${s.stance.empty} of ${s.stance.visits} Battle Stance trips used nothing`, d: 'Only swap when Overpower, Spearing Strike or Rend is ready to press.' });
   const dw = s.cds.dw;
-  if (!dw.length) out.push({ dps: 20, t: 'No Death Wish', d: 'Use it once per kill, timed to end with the boss.', kind: 'estimated' });
-  else if (s.kill && s.dur - dw.at(-1) < 28) out.push({ dps: 4, t: `Death Wish with ${s.dur - dw.at(-1)}s left`, d: 'It lasts 30s, so part of it was wasted. Aim for 35 to 40s left.', kind: 'estimated' });
+  if (!dw.length) out.push({ k: 'dw', dps: 20, t: 'No Death Wish', d: 'Use it once per kill, timed to end with the boss.', kind: 'estimated' });
+  else if (s.kill && s.dur - dw.at(-1) < 28) out.push({ k: 'dw', dps: 4, t: `Death Wish with ${s.dur - dw.at(-1)}s left`, d: 'It lasts 30s, so part of it was wasted. Aim for 35 to 40s left.', kind: 'estimated' });
   return out.sort((a, b) => b.dps - a.dps);
 }
 export const mmss = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
