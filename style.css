@@ -65,3 +65,7 @@ input[type=text]{flex-basis:100%}.main,form .btn{flex:1}
 .ab{grid-template-columns:40px minmax(0,1fr) 44px 44px 44px;gap:6px 8px}.ab .bar{grid-column:1/-1;grid-row:2;margin:2px 0 4px}.ab.h .bar{display:none}.ab .v{font-size:19px}.ab .v.y{font-size:22px}
 .lane{grid-template-columns:28px minmax(0,1fr)}.lane .ln{display:none}.axis{margin-left:38px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.add input{flex:1 1 240px}
+#roster:not(:empty){margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:10px 0 12px}.people button{flex-direction:column;gap:0;padding:8px}.people small{font-weight:400;color:var(--soft)}.people [aria-pressed=true],td [aria-pressed=true]{background:var(--tan);color:#2a1210}.people [aria-pressed=true] small{color:#2a1210}
+td.why{text-align:left}

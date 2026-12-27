@@ -55,7 +55,14 @@ if (process.argv[1]?.endsWith('update.mjs')) {
   const r = await fetch(`${HOST}/oauth/token`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(`${id}:${secret}`).toString('base64') }, body: new URLSearchParams({ grant_type: 'client_credentials' }) });
   if (!r.ok) throw new Error(`Warcraft Logs refused the key (${r.status}).`);
   const apl = JSON.parse(await readFile(new URL('../data/apl.json', import.meta.url)));
-  const res = await update({ wcl: new Wcl((await r.json()).access_token), apl, old });
+  const wcl = new Wcl((await r.json()).access_token), res = await update({ wcl, apl, old });
   if (!Object.keys(res.bosses).length) throw new Error('No boss could be read.');
   await writeFile(file, JSON.stringify(res));
+  // Tries the lookups that pinned players use, so a change at Warcraft Logs shows up in this log. Never stops the update.
+  try {
+    const one = Object.values(res.bosses)[0].top[0], p = await wcl.profile({ name: one.player, server: one.server, region: one.region });
+    console.log(`Self-check, player: ${Object.keys(p.best).length} bosses, ${Object.values(p.best)[0]?.dps} DPS`);
+    const rep = await wcl.report(one.s.link.split('/reports/')[1].split('?')[0]);
+    if (rep.guild) { const g = await wcl.guildWarriors(rep.guild); console.log(`Self-check, guild: ${g.list.length} warriors`); } else console.log('Self-check, guild: that report has none');
+  } catch (e) { console.log(`Self-check failed: ${e.message}`); }
 }

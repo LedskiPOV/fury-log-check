@@ -1,7 +1,7 @@
 import { BOSSES, BOSS_BY_ID } from './core/bosses.js';
 import { score, advice, aplAt, middle, mmss, LABEL, SCORE_VERSION } from './core/score.js';
 import { readLog } from './core/combatlog.js';
-import { Wcl, parseLink, connect, finishConnect } from './core/wcl.js';
+import { Wcl, parseLink, parseCharacter, parseGuild, playerKey, connect, finishConnect } from './core/wcl.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,13 +13,22 @@ const here = location.origin + location.pathname;
 const [apl, top, config] = await Promise.all([load('data/apl.json'), load('data/top.json', { bosses: {} }), load('config.json', {})]);
 // A set is one player in one log: { id, player, source, fights: [scored] }.
 let sets = store.get('sets', []).filter(s => s.fights?.[0]?.v === SCORE_VERSION);
-let cur = store.get('cur', null), boss = store.get('boss', BOSSES[0].id), versus = 'top';
+let cur = store.get('cur', null), boss = store.get('boss', BOSSES[0].id), versus = store.get('versus', 'top');
+// Pinned players: { key, name, server, region, at, best: { boss: {dps, code, fight} }, err }. Their rated kills are kept by report.
+let pins = store.get('pins', []), rated = store.get('rated', {}), busy = new Set(), failed = new Set();
 let auth = null; try { auth = JSON.parse(sessionStorage.getItem('furylog.auth')); } catch {}
 if (auth && auth.until < Date.now()) auth = null;
 
 const set = () => sets.find(s => s.id === cur) || sets[0] || null;
 // The best attempt on a boss: a kill before a wipe, then the higher DPS.
 const best = (s, id) => (s?.fights || []).filter(f => f.boss === id).sort((a, b) => b.kill - a.kill || b.dps - a.dps)[0] || null;
+const pinOf = p => ({ name: p.name, server: p.server, region: String(p.region || 'us').toLowerCase(), key: playerKey(p) });
+const rateKey = (p, id) => { const b = p.best?.[id]; return b ? `${b.code}.${b.fight}.${p.name}` : null; };
+const pinScore = (p, id) => { const s = rated[rateKey(p, id)]; return s?.v === SCORE_VERSION ? s : null; };
+const isPinned = p => pins.some(x => x.key === playerKey(p));
+const setVersus = v => { versus = v; store.set('versus', v); };
+// A pinned player or an open log stays chosen from boss to boss. One of a boss's top 10 does not.
+const keepVersus = () => { if (versus.startsWith('p:')) setVersus('top'); };
 const ten = id => top.bosses?.[id]?.top || [];
 
 function addSet(player, source, fights, extra = {}) {
@@ -27,7 +36,7 @@ function addSet(player, source, fights, extra = {}) {
   const id = `${player}|${source}`;
   sets = [{ id, player, source, fights, ...extra }, ...sets.filter(s => s.id !== id)].slice(0, 12);
   cur = id; if (!best(set(), boss)) boss = fights[0].boss;
-  versus = 'top'; store.set('sets', sets); store.set('cur', cur); draw();
+  if (!versus.startsWith('f:')) setVersus('top'); store.set('sets', sets); store.set('cur', cur); draw();
 }
 
 /* Pictures come from Wowhead and Warcraft Logs. If one fails to load, its letters stay visible. */
@@ -55,6 +64,7 @@ function other() { // what the third column stands for
   const list = ten(boss), f = best(set(), boss);
   if (versus.startsWith('p:')) { const p = list.find(x => x.key === versus.slice(2)); if (p) return { name: p.player, s: p.s }; }
   if (versus.startsWith('s:')) { const x = sets.find(y => y.id === versus.slice(2)), b = best(x, boss); if (b && b !== f) return { name: x.player, s: b }; }
+  if (versus.startsWith('f:')) { const p = pins.find(x => x.key === versus.slice(2)), y = p && pinScore(p, boss); if (y) return { name: p.name, s: y }; }
   const m = middle(list.map(x => x.s)); return m ? { name: 'Top 10', s: m } : null;
 }
 const ORDER = ['bt', 'ww', 'dump', 'ex', 'op', 'ham', 'ss', 'rs'];
@@ -79,30 +89,98 @@ function drawDetail() {
     return;
   }
   const tips = advice(f).slice(0, 3), stat = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`;
-  const opts = [['top', list.length ? 'Middle of the top 10' : 'Top 10 (not loaded yet)'], ...list.map(p => ['p:' + p.key, `${p.rank}. ${p.player}, ${p.s.dps} DPS`]), ...sets.filter(s => s !== set() && best(s, boss)).map(s => ['s:' + s.id, `${s.player}, ${s.source}`])];
+  const opt = ([v, t]) => `<option value="${esc(v)}"${v === versus ? ' selected' : ''}>${esc(t)}</option>`, group = (n, l) => l.length ? `<optgroup label="${n}">${l.map(opt).join('')}</optgroup>` : '';
+  const choose = opt(['top', list.length ? 'Middle of the top 10' : 'Top 10 (not loaded yet)']) + group('Pinned', pins.map(p => ['f:' + p.key, p.best?.[boss] ? `${p.name}, ${p.best[boss].dps} DPS` : `${p.name}, no kill here`])) + group('Open logs', sets.filter(s => s !== set() && best(s, boss)).map(s => ['s:' + s.id, `${s.player}, ${s.source}`])) + group('Top 10', list.map(p => ['p:' + p.key, `${p.rank}. ${p.player}, ${p.s.dps} DPS`]));
   const isTop = o?.name === 'Top 10';
   $('detail').innerHTML = hero(b, `<div class="ring" style="--v:${Number(f.score) || 0}" role="img" aria-label="Rating ${f.score} of 100"><b>${f.score ?? '–'}</b><span>of 100</span></div><div><h2>${esc(b.name)}</h2><p>${verdict(f.score)}</p>${f.link ? `<a href="${esc(f.link)}">See it on Warcraft Logs</a>` : ''}</div>
     <div class="stats">${stat(f.dps, 'your DPS')}${o ? stat(o.s.dps, `${esc(o.name)} DPS`) + stat(o.s.score, `${esc(o.name)} rating`) : ''}${stat(mmss(f.dur), f.kill ? 'kill time' : 'wipe')}${stat(f.uptime + '%', 'time on target')}${stat(f.targets, f.targets === 1 ? 'target' : 'targets on average')}</div>`, tier(f.score)) + `
   <div class="card" style="margin-top:20px"><h2>Fix first</h2>${tips.length ? `<ul class="fix">${tips.map(t => `<li>${icon(t.k)}<b>${esc(t.t)}${t.dps > 1 && t.dps < 900 ? `<em>about +${t.dps} DPS</em>` : ''}</b><p>${esc(t.d)}</p></li>`).join('')}</ul>` : '<p class="soft" style="margin-top:10px">Nothing stands out. The rest is gear, buffs and kill speed.</p>'}</div>
-  <div class="card" style="margin-top:20px"><div class="ch"><h2>Abilities</h2><label for="versus">Compare with <select id="versus">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === versus ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
-    ${head(['You', o ? (isTop ? 'Top 10' : 'Them') : '', 'APL v5'])}${ORDER.filter(k => f.parts[k]).map(k => { const p = f.parts[k], t = o?.s.parts?.[k]?.you, u = k === 'op' ? '%' : '', hi = Math.max(p.you, p.apl) * 1.02; return `<div class="ab ${partTier(p)}">${icon(k)}<strong>${LABEL[k]}<small>${UNIT[k] || 'per minute'}</small></strong><div class="bar"><i style="width:${100 * p.you / hi}%"></i><u style="left:${100 * p.apl / hi}%"></u></div><span class="v y">${n1(p.you)}${u}</span><span class="v">${o ? n1(t) + (t != null ? u : '') : ''}</span><span class="v">${n1(p.apl)}${u}</span></div>`; }).join('')}</div>
+  <div class="card" style="margin-top:20px"><div class="ch"><h2>Abilities</h2><label for="versus">Compare with <select id="versus">${choose}</select></label></div>
+    ${head(['You', o ? (isTop ? 'Top 10' : o.name.split(' ')[0].slice(0, 9)) : '', 'APL v5'])}${ORDER.filter(k => f.parts[k]).map(k => { const p = f.parts[k], t = o?.s.parts?.[k]?.you, u = k === 'op' ? '%' : '', hi = Math.max(p.you, p.apl) * 1.02; return `<div class="ab ${partTier(p)}">${icon(k)}<strong>${LABEL[k]}<small>${UNIT[k] || 'per minute'}</small></strong><div class="bar"><i style="width:${100 * p.you / hi}%"></i><u style="left:${100 * p.apl / hi}%"></u></div><span class="v y">${n1(p.you)}${u}</span><span class="v">${o ? n1(t) + (t != null ? u : '') : ''}</span><span class="v">${n1(p.apl)}${u}</span></div>`; }).join('')}</div>
   <div class="two" style="margin-top:20px">${cooldowns(f)}${stances(f)}</div>`;
 }
+const COLS = ['bt', 'ww', 'dump', 'ex', 'op', 'ham'];
+const per = (s, k) => s.parts[k] ? n1(s.parts[k].you) + (k === 'op' ? '%' : '') : '–', dwLeft = s => s.cds.dw.length ? s.dur - s.cds.dw.at(-1) + 's' : 'none';
+const thead = first => `<thead><tr><th>${first}</th><th>Player</th><th>Rating</th><th>DPS</th><th>Time</th>${COLS.map(k => `<th title="${LABEL[k]}">${icon(k, 's')}<span class="sr">${LABEL[k]}</span></th>`).join('')}<th title="Seconds left at the last Death Wish">${icon('dw', 's')}left</th><th></th></tr></thead>`;
+const line = (n, name, s, extra, me) => `<tr${me ? ' class="me"' : ''}><td>${n}</td><td>${name}</td><td><span class="pill ${tier(s.score)}">${s.score ?? '–'}</span></td><td>${s.dps}</td><td>${mmss(s.dur)}</td>${COLS.map(k => `<td>${per(s, k)}</td>`).join('')}<td>${dwLeft(s)}</td><td>${extra}</td></tr>`;
+
+function drawGroup() {
+  const mine = best(set(), boss), g = set()?.guild, rows = [];
+  if (mine) rows.push({ dps: mine.dps, h: n => line(n, esc(mine.player), mine, '', true) });
+  for (const p of pins) {
+    const s = pinScore(p, boss), b = p.best?.[boss], off = `<button data-unpin="${esc(p.key)}" aria-label="Unpin ${esc(p.name)}">Unpin</button>`;
+    if (s) rows.push({ dps: s.dps, h: n => line(n, `<a href="${esc(s.link)}">${esc(p.name)}</a>`, s, `${mine ? `<button data-fav="${esc(p.key)}" aria-pressed="${versus === 'f:' + p.key}">${versus === 'f:' + p.key ? 'Comparing' : 'Compare'}</button> ` : ''}${off}`) });
+    else rows.push({ dps: b ? b.dps : -1, h: n => `<tr><td>${b ? n : ''}</td><td>${esc(p.name)}</td><td></td><td>${b ? b.dps : ''}</td><td colspan="8" class="soft why">${esc(p.err || (!p.at ? (auth ? 'Loading…' : 'Connect Warcraft Logs to load') : !b ? 'No fury kill on this boss' : failed.has(rateKey(p, boss)) ? 'This log could not be read' : auth ? 'Rating this kill…' : 'Connect Warcraft Logs to rate this kill'))}</td><td>${off}</td></tr>` });
+  }
+  rows.sort((a, b) => b.dps - a.dps);
+  $('group').innerHTML = `<div class="card"><h2>Your group on ${esc(BOSS_BY_ID.get(boss).name)}</h2><p class="soft" style="margin-top:6px">${pins.length ? 'Best kill of everyone you pinned. They show up on every boss.' : 'Pin guildies or rivals and their best kill shows up here on every boss.'}</p>
+    ${pins.length ? `<div class="scroll"><table>${thead('')}<tbody>${rows.map((r, i) => r.h(i + 1)).join('')}</tbody></table></div>` : ''}
+    <div class="add"><input id="addlink" type="text" inputmode="url" autocomplete="off" aria-label="Character or guild link" placeholder="Paste a character or guild link"><button id="addgo" class="main">Add</button>${g ? `<button id="addguild">Add warriors from ${esc(g.name)}</button>` : ''}${pins.length ? '<button id="copygroup">Copy a link to this group</button>' : ''}</div><div id="roster"></div></div>`;
+}
+let people = null; // a guild's warriors, waiting to be pinned
+function drawRoster() {
+  const r = $('roster'); if (!r) return;
+  r.innerHTML = people ? `<h3>${esc(people.name)}</h3><div class="people">${people.list.map((p, i) => `<button data-person="${i}" aria-pressed="${isPinned(p)}">${esc(p.name)}<small>${isPinned(p) ? 'pinned' : `${p.raids} ${p.raids === 1 ? 'raid' : 'raids'}`}</small></button>`).join('')}</div><button id="pinall">Pin all</button> <button id="closeroster">Done</button>` : '';
+}
+
 function drawBoard() {
-  const list = ten(boss), mine = best(set(), boss), b = BOSS_BY_ID.get(boss), per = (s, k) => s.parts[k] ? n1(s.parts[k].you) + (k === 'op' ? '%' : '') : '–', left = s => s.cds.dw.length ? s.dur - s.cds.dw.at(-1) + 's' : 'none';
-  const cols = ['bt', 'ww', 'dump', 'ex', 'op', 'ham'];
-  const row = (n, name, s, extra, me) => `<tr${me ? ' class="me"' : ''}><td>${n}</td><td>${name}</td><td><span class="pill ${tier(s.score)}">${s.score ?? '–'}</span></td><td>${s.dps}</td><td>${mmss(s.dur)}</td>${cols.map(k => `<td>${per(s, k)}</td>`).join('')}<td>${left(s)}</td><td>${extra}</td></tr>`;
-  $('board').innerHTML = `<div class="card"><h2>Top 10 on ${esc(b.name)}</h2>` + (list.length ? `<p class="soft" style="margin-top:6px">Abilities are per minute, Overpower is the share of dodges used. Updated ${esc(new Date(top.bosses[boss].at || top.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }))}, refreshed daily.</p><div class="scroll"><table><thead><tr><th></th><th>Player</th><th>Rating</th><th>DPS</th><th>Time</th>${cols.map(k => `<th title="${LABEL[k]}">${icon(k, 's')}<span class="sr">${LABEL[k]}</span></th>`).join('')}<th title="Seconds left at the last Death Wish">${icon('dw', 's')}left</th><th></th></tr></thead><tbody>${mine ? row('You', esc(mine.player), mine, '', true) : ''}${list.map(p => row(p.rank, `<a href="${esc(p.s.link)}">${esc(p.player)}</a> <span class="soft">${esc(p.region)}</span>`, p.s, mine ? `<button data-vs="${esc(p.key)}">Compare</button>` : '')).join('')}</tbody></table></div>`
+  const list = ten(boss), mine = best(set(), boss), b = BOSS_BY_ID.get(boss);
+  $('board').innerHTML = `<div class="card"><h2>Top 10 on ${esc(b.name)}</h2>` + (list.length ? `<p class="soft" style="margin-top:6px">Abilities are per minute, Overpower is the share of dodges used. Updated ${esc(new Date(top.bosses[boss].at || top.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }))}, refreshed daily.</p><div class="scroll"><table>${thead('')}<tbody>${mine ? line('You', esc(mine.player), mine, '', true) : ''}${list.map((p, i) => line(p.rank, `<a href="${esc(p.s.link)}">${esc(p.player)}</a> <span class="soft">${esc(p.region)}</span>`, p.s, `${mine ? `<button data-vs="${esc(p.key)}">Compare</button> ` : ''}<button data-pin="${i}">${isPinned({ ...p, name: p.player }) ? 'Unpin' : 'Pin'}</button>`)).join('')}</tbody></table></div>`
     : '<p class="soft" style="margin-top:10px">This boss fills in after the next update from Warcraft Logs.</p>') + '</div>';
 }
-function draw() { drawStrip(); drawDetail(); drawBoard(); }
+function draw() { const t = $('addlink')?.value; drawStrip(); drawDetail(); drawGroup(); drawRoster(); drawBoard(); if (t) $('addlink').value = t; loadPins(); }
+
+/* Pinned players */
+const DAY = 864e5;
+function pin(list) {
+  const add = list.map(pinOf).filter(p => !pins.some(x => x.key === p.key)), room = 20 - pins.length;
+  if (add.length > room) say(`You can pin up to 20 players. Pinned the first ${room}.`);
+  pins = [...pins, ...add.slice(0, room)]; store.set('pins', pins); draw();
+}
+function unpin(key) { pins = pins.filter(p => p.key !== key); if (versus === 'f:' + key) setVersus('top'); store.set('pins', pins); draw(); }
+// Reads what the open boss needs and no more: each player's bests once a day, then their kill on this boss.
+async function loadPins() {
+  if (!auth || busy.has('pins')) return; busy.add('pins');
+  try {
+    const w = new Wcl(auth.token, 'user');
+    for (;;) {
+      const p = pins.find(x => !(x.at > Date.now() - DAY));
+      if (p) {
+        try { const r = await w.profile(p); Object.assign(p, { best: r.best, err: null, name: r.name }); } catch (e) { if (e.code) throw e; p.err = e.message; }
+        p.at = Date.now(); store.set('pins', pins); drawGroup(); drawRoster(); continue;
+      }
+      const q = pins.find(x => x.best?.[boss] && !pinScore(x, boss) && !failed.has(rateKey(x, boss))); if (!q) break;
+      const id = boss, k = rateKey(q, id), b = q.best[id];
+      try {
+        const rep = await w.report(b.code), f = rep.fights.find(x => x.id === b.fight), a = rep.warriors.find(x => x.name === q.name);
+        if (!f || !a) throw new Error('missing');
+        rated[k] = { ...score(await w.fight(b.code, f, a), apl), dps: b.dps };
+        const keys = Object.keys(rated); if (keys.length > 400) for (const old of keys.slice(0, 50)) delete rated[old];
+        store.set('rated', rated);
+      } catch (e) { if (e.code) throw e; failed.add(k); }
+      if (id === boss) { const t = $('addlink')?.value, had = document.activeElement?.id; drawDetail(); drawGroup(); drawRoster(); if (t) $('addlink').value = t; if (had && $(had)) $(had).focus(); }
+    }
+  } catch (e) { if (e.code === 401) { auth = null; sessionStorage.removeItem('furylog.auth'); } say(e.message); }
+  busy.delete('pins');
+}
+async function openGuild(g) { say('Reading the guild’s latest raids…'); people = await new Wcl(auth.token, 'user').guildWarriors(g); say(people.list.length ? `${people.list.length} warriors raided with ${people.name} lately. Pick who to pin.` : 'No warriors in that guild’s latest reports.'); if (!people.list.length) people = null; drawRoster(); $('group').scrollIntoView({ block: 'start' }); }
+async function addPlayer(text) {
+  const c = parseCharacter(text), g = parseGuild(text);
+  if (!c && !g) return openLink(text);
+  if (!ready(text)) { if (c) pin([c]); return; }
+  if (c) { pin([c]); say(`Pinned ${c.name}.`); } else await openGuild(g);
+}
 
 /* Links */
-const connected = () => !!auth;
+function ready(text, want) {
+  if (!config.clientId) { say('Links are not switched on for this copy of the page yet. Open your WoWCombatLog.txt instead.'); return false; }
+  if (auth && auth.until > Date.now()) return true;
+  sessionStorage.setItem('furylog.next', JSON.stringify([text, want])); say('Connect your Warcraft Logs account once to read logs from links. It only reads.');
+  $('pick').innerHTML = '<button id="connect">Connect Warcraft Logs</button>'; $('connect').onclick = () => connect(config.clientId, here); $('top').scrollIntoView(); return false;
+}
 async function openLink(text, want) {
-  const l = parseLink(text); if (!l) { say('That is not a report link. Open the report on Warcraft Logs and copy its address.'); return; }
-  if (!config.clientId) { say('Links are not switched on for this copy of the page yet. Open your WoWCombatLog.txt instead.'); return; }
-  if (!connected()) { sessionStorage.setItem('furylog.next', JSON.stringify([text, want])); say('Connect your Warcraft Logs account once to open links. It only reads logs.'); $('pick').innerHTML = '<button id="connect">Connect Warcraft Logs</button>'; $('connect').onclick = () => connect(config.clientId, here); return; }
+  const l = parseLink(text); if (!l) { if (parseCharacter(text) || parseGuild(text)) return addPlayer(text); say('That is not a Warcraft Logs link. Paste the address of a report, a character or a guild.'); return; }
+  if (!ready(text, want)) return;
   say('Reading the report…'); $('pick').innerHTML = '';
   const w = new Wcl(auth.token, 'user'), rep = await w.report(l.code);
   if (!rep.fights.length) { say('No Hyjal Summit or Barrow Deeps bosses in that report.'); return; }
@@ -116,9 +194,12 @@ async function openLink(text, want) {
     for (const f of use) { say(`Reading ${f.name}, ${++i} of ${use.length}…`); out.push(score(await w.fight(l.code, f, a), apl)); }
     const real = out.filter(s => s.parts.bt?.you > 0);
     if (!real.length) { say(`${a.name} did not play fury in this report.`); return; }
-    addSet(a.name, rep.title || l.code, real, { code: l.code }); say(`Rated ${real.length} fights for ${a.name}.`);
+    addSet(a.name, rep.title || l.code, real, { code: l.code, guild: rep.guild }); say(`Rated ${real.length} fights for ${a.name}.`);
     history.replaceState(null, '', `${location.pathname}?report=${l.code}&player=${encodeURIComponent(a.name)}`);
-    $('pick').innerHTML = '<button id="share">Copy a link to this</button>'; $('share').onclick = () => navigator.clipboard.writeText(location.href).then(() => say('Link copied.'), () => say(location.href));
+    const mates = rep.warriors.filter(x => x.id !== a.id && rep.fights.some(f => f.friendlyPlayers?.includes(x.id))).map(x => ({ name: x.name, server: x.server, region: rep.region || 'us' }));
+    $('pick').innerHTML = `<button id="share">Copy a link to this</button>${mates.map((m, i) => `<button data-mate="${i}">Pin ${esc(m.name)}</button>`).join('')}`;
+    $('pick').querySelectorAll('[data-mate]').forEach(x => x.onclick = () => { pin([mates[x.dataset.mate]]); x.remove(); });
+    $('share').onclick = () => navigator.clipboard.writeText(location.href).then(() => say('Link copied.'), () => say(location.href));
   };
   if (pick) return run(pick);
   if (rep.warriors.length === 1) return run(rep.warriors[0]);
@@ -147,27 +228,40 @@ async function openFile(file) {
   $('pick').querySelectorAll('button').forEach(x => x.onclick = () => add(all[x.dataset.i]));
 }
 
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'addlink') $('addgo').click(); });
 $('form').addEventListener('submit', e => { e.preventDefault(); guard(() => openLink($('link').value)); });
 $('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) guard(() => openFile(f)); });
 const zone = $('top');
 for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { e.preventDefault(); zone.classList.toggle('over', t === 'dragover'); if (t === 'drop' && e.dataTransfer.files[0]) guard(() => openFile(e.dataTransfer.files[0])); });
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-boss],[data-set],[data-drop],[data-vs]'); if (!t) return; const d = t.dataset;
-  if (d.boss) { boss = Number(d.boss); versus = 'top'; store.set('boss', boss); draw(); $('detail').scrollIntoView({ block: 'start' }); return; }
-  if (d.set) { cur = d.set; versus = 'top'; store.set('cur', cur); }
+  const t = e.target.closest('[data-boss],[data-set],[data-drop],[data-vs],[data-fav],[data-unpin],[data-pin],[data-person],#addgo,#addguild,#copygroup,#pinall,#closeroster'); if (!t) return; const d = t.dataset;
+  if (t.id === 'addgo') { const v = $('addlink').value.trim(); if (v) { $('addlink').value = ''; guard(() => addPlayer(v)); } return; }
+  if (t.id === 'addguild') { const g = set().guild; if (ready(`https://forever.warcraftlogs.com/guild/id/${g.id}`)) guard(() => openGuild(g)); return; }
+  if (t.id === 'copygroup') { const u = `${here}?group=${pins.map(p => encodeURIComponent(p.key)).join(',')}`; navigator.clipboard.writeText(u).then(() => say('Link copied. Whoever opens it gets the same pinned players.'), () => say(u)); return; }
+  if (t.id === 'pinall') { pin(people.list); return; }
+  if (t.id === 'closeroster') { people = null; drawRoster(); return; }
+  if (d.person) { const p = people.list[d.person]; isPinned(p) ? unpin(playerKey(p)) : pin([p]); return; }
+  if (d.unpin) { unpin(d.unpin); return; }
+  if (d.pin) { const x = ten(boss)[d.pin], p = { name: x.player, server: x.server, region: x.region }; if (isPinned(p)) unpin(playerKey(p)); else { pin([p]); ready(`https://forever.warcraftlogs.com/character/${p.region.toLowerCase()}/${encodeURIComponent(p.server)}/${encodeURIComponent(p.name)}`) && say(`Pinned ${p.name}.`); } return; }
+  if (d.fav) { setVersus(versus === 'f:' + d.fav ? 'top' : 'f:' + d.fav); draw(); $('detail').scrollIntoView({ block: 'start' }); return; }
+  if (d.boss) { boss = Number(d.boss); keepVersus(); store.set('boss', boss); draw(); $('detail').scrollIntoView({ block: 'start' }); return; }
+  if (d.set) { cur = d.set; keepVersus(); store.set('cur', cur); }
   if (d.drop) { sets = sets.filter(s => s.id !== d.drop); store.set('sets', sets); }
-  if (d.vs) { versus = 'p:' + d.vs; $('detail').scrollIntoView({ block: 'start' }); }
+  if (d.vs) { setVersus('p:' + d.vs); $('detail').scrollIntoView({ block: 'start' }); }
   draw();
 });
-document.addEventListener('change', e => { if (e.target.id === 'versus') { versus = e.target.value; drawDetail(); $('versus').focus(); } });
+document.addEventListener('change', e => { if (e.target.id === 'versus') { setVersus(e.target.value); drawDetail(); drawGroup(); drawRoster(); $('versus').focus(); } });
 
 $('fine').textContent = `APL ${apl.version}, simmed in ${apl.engine} on ${apl.built}. DPS gains are rough. Log data belongs to Warcraft Logs and its players. Log files are read in your browser and never uploaded.`;
 document.querySelectorAll('[data-ic]').forEach(e => { e.outerHTML = icon('fury'); });
+const shared = new URLSearchParams(location.search).get('group');
+if (shared) { pin(shared.split(',').map(k => k.split('/')).filter(x => x.length === 3 && x[2]).slice(0, 20).map(([region, server, name]) => ({ region, server, name: name.replace(/(^|\s)\S/g, c => c.toUpperCase()) }))); history.replaceState(null, '', location.pathname); }
 draw();
 await guard(async () => {
   const a = config.clientId ? await finishConnect(config.clientId, here) : null;
-  if (a) { auth = a; sessionStorage.setItem('furylog.auth', JSON.stringify(a)); }
+  if (a) { auth = a; sessionStorage.setItem('furylog.auth', JSON.stringify(a)); say('Connected.'); loadPins(); }
   const q = new URLSearchParams(location.search), next = JSON.parse(sessionStorage.getItem('furylog.next') || 'null');
   if (auth && next) { sessionStorage.removeItem('furylog.next'); $('link').value = next[0]; await openLink(...next); }
+  else if (shared && pins.length && !auth) ready(`https://forever.warcraftlogs.com/character/${pins[0].key}`);
   else if (parseLink(q.get('report') || '')) { $('link').value = `https://forever.warcraftlogs.com/reports/${q.get('report')}`; await openLink(q.get('report'), q.get('player')); }
 });

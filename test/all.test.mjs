@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { score, advice, aplAt, middle } from '../core/score.js';
 import { LogReader, fields, stamp } from '../core/combatlog.js';
-import { parseLink, Wcl } from '../core/wcl.js';
+import { parseLink, parseCharacter, parseGuild, playerKey, Wcl } from '../core/wcl.js';
 import { update } from '../scripts/update.mjs';
 import { BOSSES } from '../core/bosses.js';
 const apl = JSON.parse(readFileSync(new URL('../data/apl.json', import.meta.url)));
@@ -64,4 +64,9 @@ test('daily job: waits for the hourly limit to reset, then finishes', async () =
   let slept = 0; const m = mock({ spent: () => slept ? 5 : 3500 });
   const a = await update({ wcl: m.wcl, apl, old: null, log() {}, pause: 0, sleep: async ms => { if (ms > 1000) slept += ms; } });
   assert.ok(slept >= 9000); assert.deepEqual(a.late, []); assert.equal(Object.keys(a.bosses).length, BOSSES.length);
+});
+test('character and guild links', () => {
+  assert.deepEqual(parseCharacter('https://forever.warcraftlogs.com/character/us/pvp/nova%20nova?zone=1'), { region: 'us', server: 'pvp', name: 'Nova Nova' });
+  assert.deepEqual(parseGuild('https://forever.warcraftlogs.com/guild/id/12345'), { id: 12345 }); assert.deepEqual(parseGuild('https://forever.warcraftlogs.com/guild/eu/pvp/numen'), { region: 'eu', server: 'pvp', name: 'numen' });
+  assert.equal(parseCharacter('https://forever.warcraftlogs.com/reports/wxpDvN4XM7tkQWVF'), null); assert.equal(playerKey({ region: 'US', server: "Zul'Gurub East", name: 'Nova Nova' }), 'us/zulgurub-east/nova nova');
 });

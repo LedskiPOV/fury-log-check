@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fury log check</title>
-<meta name="claude:search" content="A fury warrior log analyzer for World of Warcraft: Forever. Open a combat log file or paste a Warcraft Logs link and each boss kill gets a 0 to 100 rotation rating against a WoWSims APL, next to the ten best parses on that boss. Dark page with a boss list with portraits, spell icons, colour-coded ability bars and a cooldown timeline. Similar to WoWAnalyzer or a parse checker.">
+<meta name="claude:search" content="A fury warrior log analyzer for World of Warcraft: Forever. Open a combat log file or paste a Warcraft Logs link and each boss kill gets a 0 to 100 rotation rating against a WoWSims APL, next to the ten best parses on that boss and any guildies or rivals you pin. Dark page with a boss list with portraits, spell icons, colour-coded ability bars and a cooldown timeline. Similar to WoWAnalyzer or a parse checker.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,7 +13,7 @@
   <div class="brand"><span class="ic" data-ic="ability_warrior_innerrage" data-a="F"></span><h1>Fury log check</h1></div>
   <form id="form">
     <label for="link" class="sr">Warcraft Logs link</label>
-    <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="Paste a Warcraft Logs link">
+    <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="Paste a report, character or guild link">
     <button id="go" class="main" type="submit">Rate log</button>
     <input id="file" type="file" accept=".txt,text/plain"><label class="btn" for="file">Open log file</label>
   </form>
@@ -23,6 +23,7 @@
   <nav id="side" aria-label="Bosses"><div id="sets"></div><div id="strip"></div></nav>
   <main>
     <section id="detail"></section>
+    <section id="group"></section>
     <section id="board"></section>
     <details id="how"><summary>How the rating works</summary>
       <p>Each ability is compared with how often APL v5 presses it in WoWSims, for the same fight length and number of targets. Time out of melee range is left out and shown on its own.</p>
