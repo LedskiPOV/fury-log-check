@@ -5,17 +5,18 @@ import { BOSSES } from '../core/bosses.js';
 import { score, SCORE_VERSION } from '../core/score.js';
 import { Wcl, HOST } from '../core/wcl.js';
 
-export async function update({ wcl, apl, old, log = console.log, pause = 250 }) {
+export async function update({ wcl, apl, old, log = console.log, pause = 250, sleep = ms => new Promise(z => setTimeout(z, ms)) }) {
   const out = { updated: new Date().toISOString(), apl: apl.version, v: SCORE_VERSION, bosses: {}, late: [] };
   const known = new Map();
   if (old?.v === SCORE_VERSION && old.apl === apl.version) for (const b of Object.values(old.bosses)) for (const p of b.top) known.set(p.key, p);
-  let stop = false;
-  for (const b of BOSSES) {
+  let stop = false, waits = 2, reset = 3600;
+  for (let i = 0; i < BOSSES.length; i++) {
+    const b = BOSSES[i];
     const keep = old?.bosses?.[b.id];
     if (stop) { if (keep) out.bosses[b.id] = keep; out.late.push(b.id); continue; }
     try {
-      const { list, limit } = await wcl.top(b.id), top = [];
-      // Leave room in the hourly budget. The next run picks up the rest.
+      const { list, limit } = await wcl.top(b.id), top = []; reset = limit.pointsResetIn;
+      // Leave room in the hourly budget.
       if (limit.pointsSpentThisHour > limit.limitPerHour * 0.85) throw Object.assign(new Error('hourly budget nearly used'), { code: 429 });
       for (const r of list) {
         if (top.length === 10) break;
@@ -28,14 +29,15 @@ export async function update({ wcl, apl, old, log = console.log, pause = 250 }) 
           if (!f || !a) continue;
           const s = score(await wcl.fight(rep.code, f, a), apl);
           s.dps = Math.round(r.amount); // the ranked number, which counts pets
-          top.push({ ...base, s });
-          await new Promise(z => setTimeout(z, pause));
+          const done = { ...base, s }; top.push(done); known.set(key, done);
+          await sleep(pause);
         } catch (e) { if (e.code) throw e; log(`  skipped ${r.name}: ${e.message}`); }
       }
       out.bosses[b.id] = { name: b.name, top, at: out.updated };
       log(`${b.name}: ${top.length}`);
     } catch (e) {
       if (e.code === 401) throw e;
+      if (e.code === 429 && waits-- > 0) { log(`Hourly limit reached at ${b.name}. Waiting ${Math.ceil(reset / 60)} minutes.`); await sleep((reset + 30) * 1000); i--; continue; }
       log(`${b.name}: ${e.message}`); out.late.push(b.id); if (keep) out.bosses[b.id] = keep; if (e.code === 429) stop = true;
     }
   }

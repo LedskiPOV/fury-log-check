@@ -63,7 +63,7 @@ function drawDetail() {
     <div class="key"><span>${esc(f.player)}</span><span class="a">APL v5</span>${o ? `<span class="t">${esc(o.name)}</span>` : ''}</div>
     ${Object.entries(f.parts).map(([k, p]) => { const t = o?.s.parts?.[k]?.you, hi = Math.max(p.you, p.apl, t || 0) * 1.04, u = k === 'op' ? '%' : ''; return `<div class="m"><div><strong>${LABEL[k]}</strong><span>${p.you}${u} <span class="soft">${esc(p.unit.replace('% ', ''))} · APL ${p.apl}${u}${t != null ? ` · ${esc(o.name)} ${t}${u}` : ''}</span></span></div><div class="bar"><i style="width:${100 * p.you / hi}%"></i><u style="left:${100 * p.apl / hi}%"></u>${t != null ? `<u class="t" style="left:${100 * t / hi}%"></u>` : ''}</div></div>`; }).join('')}</div>
   <div><h3>Fix first</h3>${tips.length ? `<ol>${tips.slice(0, 6).map(t => `<li><b>${esc(t.t)}</b><em>${t.dps > 1 && t.dps < 900 ? `~${t.dps} DPS` : ''}</em><p>${esc(t.d)}</p></li>`).join('')}</ol>` : '<p class="soft" style="margin-top:10px">Nothing stands out. The rest is gear, buffs and kill speed.</p>'}
-    <p class="soft" style="margin-top:14px">${f.stance.perMin} stance swaps a minute${f.stance.lost != null ? `, losing ${f.stance.lost} rage a minute` : ''}. ${f.stance.full} of ${f.stance.visits} Battle Stance trips used two or more abilities.${dw != null ? ` Last Death Wish with ${f.dur - dw}s left.` : ''}</p>${lanes(f)}</div></div>`;
+    <p class="soft" style="margin-top:14px">${f.stance.perMin} stance swaps a minute. ${f.stance.full} of ${f.stance.visits} Battle Stance trips used two or more abilities.${dw != null ? ` Last Death Wish with ${f.dur - dw}s left.` : ''}</p>${lanes(f)}</div></div>`;
 }
 function drawBoard() {
   const list = ten(boss), mine = best(set(), boss), b = BOSS_BY_ID.get(boss), per = (s, k) => s.parts[k] ? s.parts[k].you + (k === 'op' ? '%' : '') : '–', left = s => s.cds.dw.length ? s.dur - s.cds.dw.at(-1) + 's' : 'none';
@@ -116,7 +116,7 @@ async function openFile(file) {
   }, p => say(`Reading ${file.name}: ${Math.round(100 * p)}%`));
   const all = [...by.values()].filter(x => x.fights.length);
   if (!all.length) { say(rd.lines ? 'No fury warrior boss fights from Hyjal Summit or Barrow Deeps in that file.' : 'That file is empty.'); return; }
-  const add = x => { addSet(x.player, x.day, x.fights); say(`Rated ${x.fights.length} attempts for ${x.player}.${rd.advancedSeen ? '' : ' Turn on Advanced Combat Logging in game to see rage too.'}`); };
+  const add = x => { addSet(x.player, x.day, x.fights); say(`Rated ${x.fights.length} attempts for ${x.player}.`); };
   if (all.length === 1) return add(all[0]);
   say('Which player? You can open more than one and compare them.');
   $('pick').innerHTML = all.map((x, i) => `<button data-i="${i}">${esc(x.player)}, ${esc(x.day)}</button>`).join('');

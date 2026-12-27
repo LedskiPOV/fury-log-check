@@ -17,7 +17,7 @@ export function fake({ dur = 180, k = 1, op = 1, boss = 3337, player = 'Test Fur
   casts.push({ t: D - 38000, id: 12328, rage: 10 });
   return { boss, name: 'Bandalar, Summit Guardian', player, dur: D, kill: true, casts, hits, death: null };
 }
-test('playing at the APL rate rates about 100', () => { const s = score(fake(), apl); assert.ok(s.score >= 97, s.score); assert.equal(s.targets, 1); assert.equal(s.uptime, 100); assert.equal(s.parts.op.you, 100); assert.equal(s.stance.lost, Math.round(20 * 10 / 3)); assert.equal(advice(s).length, 0, JSON.stringify(advice(s))); });
+test('playing at the APL rate rates about 100', () => { const s = score(fake(), apl); assert.ok(s.score >= 97, s.score); assert.equal(s.targets, 1); assert.equal(s.uptime, 100); assert.equal(s.parts.op.you, 100); assert.equal(advice(s).length, 0, JSON.stringify(advice(s))); });
 test('half the presses rates about half, and says why', () => { const s = score(fake({ k: .5, op: .5 }), apl); assert.ok(s.score > 40 && s.score < 60, s.score); assert.ok(advice(s).some(a => a.t.startsWith('Overpower on 50%'))); });
 test('benchmarks are read between points', () => { assert.equal(aplAt(apl, 'yours', 180, 1).dps, 1037); assert.ok(Math.abs(aplAt(apl, 'yours', 150, 1).dps - 1045.45) < .1); assert.equal(aplAt(apl, 'yours', 900, 9).dps, 1549.6); });
 test('links', () => { assert.deepEqual(parseLink('https://forever.warcraftlogs.com/reports/wxpDvN4XM7tkQWVF?fight=1&type=damage-done&source=13'), { code: 'wxpDvN4XM7tkQWVF', fight: '1', source: 13 }); assert.equal(parseLink('hello'), null); assert.equal(parseLink('https://forever.warcraftlogs.com/character/us/pvp/nova%20nova'), null); });
@@ -41,10 +41,10 @@ test('combat log: quotes, midnight, rage, crits, misses, pets left out', () => {
   assert.equal(score(f, apl).dps, 28);
 });
 // Stands in for the real API, answering in its documented shape.
-function mock({ fail } = {}) {
+function mock({ fail, spent = () => 5 } = {}) {
   let calls = 0; const f = fake();
   const fetcher = async (u, o) => { calls++; const { query: q, variables: v } = JSON.parse(o.body); let data;
-    if (q.includes('characterRankings')) { if (fail === v.e) return { ok: true, status: 200, json: async () => ({ errors: [{ message: 'boom' }] }) }; data = { worldData: { encounter: { name: 'x', characterRankings: { rankings: Array.from({ length: 14 }, (_, i) => ({ name: 'P' + i, amount: 1500 - i + .4, startTime: 1, server: { name: 'PvP', region: 'US' }, report: i === 2 ? {} : { code: 'A'.repeat(15) + 'abcdefghijklmn'[i], fightID: 1 } })) } } }, rateLimitData: { limitPerHour: 3600, pointsSpentThisHour: 5, pointsResetIn: 9 } }; }
+    if (q.includes('characterRankings')) { if (fail === v.e) return { ok: true, status: 200, json: async () => ({ errors: [{ message: 'boom' }] }) }; data = { worldData: { encounter: { name: 'x', characterRankings: { rankings: Array.from({ length: 14 }, (_, i) => ({ name: 'P' + i, amount: 1500 - i + .4, startTime: 1, server: { name: 'PvP', region: 'US' }, report: i === 2 ? {} : { code: 'A'.repeat(15) + 'abcdefghijklmn'[i], fightID: 1 } })) } } }, rateLimitData: { limitPerHour: 3600, pointsSpentThisHour: spent(calls), pointsResetIn: 9 } }; }
     else if (q.includes('masterData')) data = { reportData: { report: { title: 't', fights: BOSSES.slice(0, 1).map(b => ({ id: 1, encounterID: b.id, name: b.name, kill: true, startTime: 1000, endTime: 181000, friendlyPlayers: [1] })), masterData: { actors: Array.from({ length: 14 }, (_, i) => ({ id: i + 1, name: 'P' + i, server: 'PvP', subType: 'Warrior' })) } } } };
     else if (q.includes('dataType:Deaths')) data = { reportData: { report: { events: { data: [] } } } };
     else { const c = q.includes('dataType:Casts'), all = c ? f.casts.map(x => ({ timestamp: 1000 + x.t, type: 'cast', sourceID: v.s, abilityGameID: x.id, resourceActor: 1, classResources: [{ type: 1, amount: x.rage * 10, max: 1000 }] })) : f.hits.map(x => ({ timestamp: 1000 + x.t, type: 'damage', sourceID: v.s, targetID: 9, abilityGameID: x.id, hitType: x.type === 'dodge' ? 7 : 1, amount: x.amt }));
@@ -59,4 +59,9 @@ test('daily job: ten per boss, skips hidden logs, reuses yesterday, keeps a boss
   assert.ok(!JSON.stringify(a).includes('"casts"')); assert.ok(middle(t.map(x => x.s)).dps > 1400);
   const n = mock({ fail: 3338 }), b = await update({ wcl: n.wcl, apl, old: a, log() {}, pause: 0 });
   assert.equal(n.calls(), BOSSES.length); assert.deepEqual(b.late, [3338]); assert.equal(b.bosses[3338].top.length, 10);
+});
+test('daily job: waits for the hourly limit to reset, then finishes', async () => {
+  let slept = 0; const m = mock({ spent: () => slept ? 5 : 3500 });
+  const a = await update({ wcl: m.wcl, apl, old: null, log() {}, pause: 0, sleep: async ms => { if (ms > 1000) slept += ms; } });
+  assert.ok(slept >= 9000); assert.deepEqual(a.late, []); assert.equal(Object.keys(a.bosses).length, BOSSES.length);
 });

@@ -76,9 +76,8 @@ export function score(f, apl, set = 'yours') {
   for (const h of hits) if (h.type === 'dodge' && h.t < xs && h.t - w > 5000) { windows++; w = h.t; }
 
   const st = casts.filter(c => [BATTLE, BERSERKER, DEFENSIVE].includes(c.id));
-  let visits = 0, empty = 0, full = 0, lost = 0, rageSeen = 0;
+  let visits = 0, empty = 0, full = 0;
   st.forEach((c, i) => {
-    if (c.rage != null) { rageSeen++; lost += Math.max(0, c.rage - 25); }
     if (c.id !== BATTLE) return;
     const to = st[i + 1] ? st[i + 1].t : end, k = casts.filter(x => BATTLE_ONLY.includes(x.id) && x.t >= c.t && x.t <= to + 50).length;
     visits++; if (!k) empty++; if (k > 1) full++;
@@ -109,7 +108,7 @@ export function score(f, apl, set = 'yours') {
     dps: Math.round(total / (f.dur / 1000)), aplDps: Math.round(ref.dps), score: max ? Math.round(100 * got / max) : null,
     targets: r1(targets), uptime: Math.round(100 * (1 - off / end)), death: f.death ? sec(f.death) : null, execAt: xs < end ? sec(xs) : null,
     parts, sunder: n('sun'), sapper: n('sap'),
-    stance: { perMin: r1(st.length / onMin), visits, empty, full, lost: rageSeen > st.length / 2 ? Math.round(lost / onMin) : null },
+    stance: { perMin: r1(st.length / onMin), visits, empty, full },
     cds: { dw: of('dw').map(c => sec(c.t)), reck: of('reck').map(c => sec(c.t)), rage: of('rage').map(c => sec(c.t)) },
   };
 }
