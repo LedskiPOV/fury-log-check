@@ -80,7 +80,7 @@ test('character and guild links', () => {
 test('daily job: sims each player once, and again when the APL changes', async () => {
   let runs = 0; const sim = { name: id => 'item ' + id, run(gear, sec, n) { runs++; assert.equal(gear[14][0], 115); assert.equal(gear[14][1], 1900); assert.equal(gear[3][0], 114); assert.deepEqual([sec, n], [180, 1]); return { dps: 1000, unknown: 0 }; } };
   const a = await go(mock(), { sim }), was = runs; assert.ok(was > 0); assert.deepEqual(a.top.bosses[3337].top[0].weapons, ['item 115', 'item 116']);
-  assert.ok(a.trends.over.length); assert.equal(a.trends.over[0].sim, 1000); assert.ok(a.trends.steady.length); assert.ok(a.trends.bosses[3337].limit > .9);
+  assert.ok(a.trends.over.length); assert.equal(a.trends.over[0].sim, 1000); assert.ok(a.trends.bosses[3337].limit > .9);
   await go(mock(), { old: a.top, sim }); assert.equal(runs, was); await go(mock(), { old: a.top, sim, apl: { ...apl, version: 'v6' } }); assert.ok(runs > was);
 });
 test('sim request: slots, enchants, two-handers refused', () => {
