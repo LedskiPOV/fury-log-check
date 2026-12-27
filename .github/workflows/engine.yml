@@ -1,0 +1,18 @@
+name: Check the WoWSims engine
+on:
+  push:
+    paths: [scripts/engine.mjs, scripts/engine-check.mjs, core/sim.js, data/sim-base.json]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          V=$(curl -fsS https://raw.githubusercontent.com/wowsims/forever/master/go.mod | sed -n 's/^toolchain //p')
+          curl -fsS "https://raw.githubusercontent.com/golang/go/$V/lib/wasm/wasm_exec.js" -o "$RUNNER_TEMP/wasm_exec.js"
+          WASM_EXEC="$RUNNER_TEMP/wasm_exec.js" node scripts/engine-check.mjs
