@@ -48,24 +48,20 @@ export class Wcl {
     }
     return out;
   }
-  /** One player's fight in the shape core/score.js reads. */
+  /** One player's fight in the shape core/score.js reads. The first page of everything comes in one request. */
   async fight(code, fight, actor) {
-    const s = fight.startTime;
-    const [c, h, d] = [await this.events(code, fight, actor.id, 'Casts'), await this.events(code, fight, actor.id, 'DamageDone'), await this.deaths(code, fight, actor.id)];
+    const s = fight.startTime, dur = fight.endTime - s, sel = 'fightIDs:$f,startTime:$a,endTime:$b,useAbilityIDs:true,useActorIDs:true';
+    const d = (await this.q(`query($c:String!,$f:[Int],$s:Int,$a:Float,$b:Float){reportData{report(code:$c){casts:events(${sel},sourceID:$s,dataType:Casts,limit:10000,includeResources:true){data nextPageTimestamp} dmg:events(${sel},sourceID:$s,dataType:DamageDone,limit:10000){data nextPageTimestamp} deaths:events(${sel},targetID:$s,dataType:Deaths){data} info:events(${sel},sourceID:$s,dataType:CombatantInfo){data}}}}`, { c: code, f: [fight.id], s: actor.id, a: s, b: fight.endTime })).reportData.report;
+    const rest = async (p, type) => p.nextPageTimestamp ? [...p.data, ...await this.events(code, { ...fight, startTime: p.nextPageTimestamp }, actor.id, type)] : p.data;
+    const c = await rest(d.casts, 'Casts'), h = await rest(d.dmg, 'DamageDone'), died = d.deaths.data.find(x => x.type === 'death' && x.targetID === actor.id);
     const rage = e => { const r = e.resourceActor === 1 && e.classResources?.find(x => x.type === 1); return r ? (r.max >= 1000 ? r.amount / 10 : r.amount) : null; };
-    const dur = fight.endTime - s;
     return {
       boss: fight.encounterID, name: BOSS_BY_ID.get(fight.encounterID)?.name || fight.name, player: actor.name, kill: !!fight.kill, dur,
       link: `${HOST}/reports/${code}?fight=${fight.id}&type=damage-done&source=${actor.id}`,
       casts: c.filter(e => e.type === 'cast' && e.sourceID === actor.id).map(e => ({ t: e.timestamp - s, id: e.abilityGameID, rage: rage(e) })),
       hits: h.filter(e => e.type === 'damage' && e.sourceID === actor.id).map(e => ({ t: e.timestamp - s, id: e.abilityGameID, type: TYPE[e.hitType] || 'hit', amt: e.amount || 0, tgt: `${e.targetID}.${e.targetInstance || 1}` })),
-      death: d != null && d < dur - 1500 ? d : null,
+      death: died && died.timestamp - s < dur - 1500 ? died.timestamp - s : null, gear: d.info?.data.find(x => x.gear)?.gear || null,
     };
-  }
-  async deaths(code, fight, id) {
-    const d = await this.q(`query($c:String!,$f:[Int],$t:Int,$a:Float,$b:Float){reportData{report(code:$c){events(fightIDs:$f,targetID:$t,startTime:$a,endTime:$b,dataType:Deaths){data}}}}`, { c: code, f: [fight.id], t: id, a: fight.startTime, b: fight.endTime });
-    const e = d.reportData.report.events.data.find(x => x.type === 'death' && x.targetID === id);
-    return e ? e.timestamp - fight.startTime : null;
   }
   /** A player's best ranked fury kill on every boss, in one request. */
   async profile(p) {
@@ -98,11 +94,12 @@ export class Wcl {
     return { name: name || 'your guild', list: [...seen.values()].sort((a, b) => b.raids - a.raids || a.name.localeCompare(b.name)) };
   }
   async top(encounter) {
-    const d = await this.q(`query($e:Int!){worldData{encounter(id:$e){name characterRankings(className:"Warrior",specName:"Fury",metric:dps)}} rateLimitData{limitPerHour pointsSpentThisHour pointsResetIn}}`, { e: encounter });
+    const d = await this.q(`query($e:Int!){worldData{encounter(id:$e){name characterRankings(className:"Warrior",specName:"Fury",metric:dps)}}}`, { e: encounter });
     const r = d.worldData.encounter?.characterRankings;
     if (!r || r.error) throw new Error(r?.error || `No rankings for encounter ${encounter}.`);
-    return { list: (r.rankings || []).filter(x => x.report?.code && x.report?.fightID), limit: d.rateLimitData };
+    return (r.rankings || []).filter(x => x.report?.code && x.report?.fightID);
   }
+  async limit() { return (await this.q('{rateLimitData{limitPerHour pointsSpentThisHour pointsResetIn}}')).rateLimitData; }
 }
 
 // Sign-in for the page: OAuth with PKCE, so no secret is in the browser.

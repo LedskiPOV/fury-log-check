@@ -1,10 +1,12 @@
 name: Update top 10 and publish
 on:
   schedule:
-    - cron: '23 5 * * *' # every day, 05:23 UTC
+    - cron: '23 5,11,17,23 * * *' # four times a day: quick once the top 100 is filled in
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      minutes: { description: 'Longest time to spend reading logs', default: '100' }
 permissions:
   contents: read
   pages: write
@@ -15,19 +17,27 @@ jobs:
   update:
     if: github.event_name != 'push' || contains(github.event.head_commit.message, '[update]')
     runs-on: ubuntu-latest
-    timeout-minutes: 170
-    concurrency: { group: update, cancel-in-progress: true }
+    timeout-minutes: 350
+    concurrency: { group: update, cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      # The WoWSims engine is a Go program. Its loader comes with the Go version it was built with.
+      - name: Get the loader for the WoWSims engine
+        continue-on-error: true
+        run: |
+          V=$(curl -fsS https://raw.githubusercontent.com/wowsims/forever/master/go.mod | sed -n 's/^toolchain //p')
+          curl -fsS "https://raw.githubusercontent.com/golang/go/$V/lib/wasm/wasm_exec.js" -o "$RUNNER_TEMP/wasm_exec.js"
+          echo "WASM_EXEC=$RUNNER_TEMP/wasm_exec.js" >> "$GITHUB_ENV"
       - run: node scripts/update.mjs
         env:
           WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}
           WCL_CLIENT_SECRET: ${{ secrets.WCL_CLIENT_SECRET }}
+          MAX_MINUTES: ${{ inputs.minutes || '320' }}
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - uses: actions/upload-artifact@v4
-        with: { name: top, path: data/top.json, retention-days: 1 }
+        with: { name: top, path: 'data/*.json', retention-days: 1 }
       # GitHub switches off schedules in repositories with no commits for 60 days. This keeps the daily run on.
       - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/site.yml/enable"
         if: github.event_name == 'schedule'
@@ -48,10 +58,12 @@ jobs:
         id: pages
       - if: needs.update.result == 'success'
         uses: actions/download-artifact@v4
-        with: { name: top, path: data }
+        with: { name: top, path: fresh }
+      - if: needs.update.result == 'success'
+        run: for n in top deep trends; do [ -f fresh/$n.json ] && cp fresh/$n.json data/; done; true
       - if: needs.update.result == 'skipped'
         name: Keep the current top 10
-        run: curl -fsS "${{ steps.pages.outputs.base_url }}/data/top.json" -o data/live.json && mv data/live.json data/top.json
+        run: for n in top deep trends; do curl -fsS "${{ steps.pages.outputs.base_url }}/data/$n.json" -o live.json && mv live.json data/$n.json || echo "no $n yet"; done
       - name: Put the page together
         env: { PUBLIC_ID: '${{ vars.WCL_PUBLIC_CLIENT_ID }}' }
         run: |

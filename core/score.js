@@ -2,11 +2,11 @@
 // Input is a "normalized fight", the same shape whether it came from the Warcraft Logs API or a combat log file:
 //   { boss, name, player, dur, kill, casts: [{t, id, rage|null}], hits: [{t, id, type, amt, tgt}], death|null }
 // t and dur are milliseconds from the pull. type is hit, crit, glance, block, miss, dodge, parry or immune.
-export const SCORE_VERSION = 1;
+export const SCORE_VERSION = 2;
 
 export const SPELL = {
   bt: [23894], ww: [1680], hs: [11567], cl: [20569], ex: [20662], op: [11585], ss: [1310222], rend: [11574],
-  ham: [7373], rs: [1329555], sun: [11597], dw: [12328], reck: [1719], rage: [17528], sap: [13241],
+  ham: [7373], rs: [1329555], sun: [11597], dw: [12328], reck: [1719], rage: [17528], sap: [13241], brage: [18499, 2687],
 };
 export const WW_DAMAGE = [1680, 462891];
 const BATTLE = 2457, BERSERKER = 2458, DEFENSIVE = 71;
@@ -14,14 +14,12 @@ const BATTLE_ONLY = [11585, 1310222, 11574];
 // Abilities that show the player is in reach of a target. Bleeds, sappers and item procs do not.
 const MELEE = new Set([1, 11567, 20569, 23894, 1680, 462891, 20647, 11585, 7373, 1310222, 11597]);
 
-// DPS that one more cast per minute is worth. "measured" ones come from removing the ability from the APL in WoWSims
-// on Led Ski's gear. The others are the ability's sim damage less a rough share for what the cast replaces.
-export const VALUE = {
-  op: [6.2, 'measured'], ham: [3.1, 'measured'], ss: [2.3, 'measured'],
-  bt: [11, 'estimated'], ww: [12, 'estimated'], ex: [14, 'estimated'], dump: [7, 'estimated'], rs: [2, 'estimated'],
-};
-// How much each part counts in the 0-100 rating. Follows VALUE x the APL's casts per minute, rounded.
-const WEIGHT = { bt: 22, ww: 20, dump: 20, ex: 14, op: 12, ham: 7, ss: 3, rs: 2 };
+// What the APL gains from an ability, as a share of the damage the sim shows for it. The rest is what the player would
+// have done with that time and rage instead (a Heroic Strike takes the place of a white hit).
+const NET = { bt: .75, ww: .8, ex: .8, dump: .55 };
+// DPS for one more cast per minute, measured by taking the ability out of the APL in WoWSims. Overpower gave 8 to 13
+// across two gear sets and 1, 2 and 4 targets.
+const PER_CAST = { op: 10, ham: 3.1, ss: 3.5, rs: 2 };
 
 export const LABEL = {
   bt: 'Bloodthirst', ww: 'Whirlwind', dump: 'Heroic Strike + Cleave', ex: 'Execute', op: 'Overpower',
@@ -43,7 +41,8 @@ export function aplAt(apl, set, seconds, targets) {
   const get = (t, d, f) => f(tab[T[t]][D[d]]);
   const at = f => lerp(lerp(get(t0, d0, f), get(t0, d1, f), dk), lerp(get(t1, d0, f), get(t1, d1, f), dk), tk);
   const cpm = k => at(r => r[k][0]);
-  return { dps: at(r => r.dps), bt: cpm('bt'), ww: cpm('ww'), dump: cpm('hs') + cpm('cl'), ex: cpm('ex'), op: cpm('op'), ss: cpm('ss'), ham: cpm('ham'), rs: cpm('rs') };
+  const dmg = k => at(r => r[k][1]);
+  return { worth: { bt: dmg('bt') * NET.bt, ww: dmg('ww') * NET.ww, ex: dmg('ex') * NET.ex, dump: (dmg('hs') + dmg('cl')) * NET.dump }, dps: at(r => r.dps), bt: cpm('bt'), ww: cpm('ww'), dump: cpm('hs') + cpm('cl'), ex: cpm('ex'), op: cpm('op'), ss: cpm('ss'), ham: cpm('ham'), rs: cpm('rs') };
 }
 
 export function score(f, apl, set = 'yours') {
@@ -93,24 +92,51 @@ export function score(f, apl, set = 'yours') {
   // The APL casts its Executes in the last 20% of the fight.
   if (exSec >= 6) parts.ex = { you: r2(exIn / exSec * 60), apl: r2(ref.ex * 5), unit: 'per min in Execute', n: exIn };
 
-  let got = 0, max = 0;
-  for (const [k, p] of Object.entries(parts)) {
-    p.ratio = Math.min(1, p.you / p.apl);
-    got += WEIGHT[k] * p.ratio; max += WEIGHT[k];
-    const missing = k === 'op' ? windows * (1 - p.ratio) / (end / 60000) : k === 'ex' ? Math.max(0, p.apl - p.you) * exSec / (end / 1000) : Math.max(0, p.apl - p.you);
-    p.dps = Math.round(missing * VALUE[k][0]);
-  }
-
   const total = hits.filter(h => h.t <= f.dur).reduce((a, h) => a + (h.amt || 0), 0);
-  const sec = t => Math.round(t / 1000);
-  return {
+  const sec = t => Math.round(t / 1000), mins = end / 60000;
+  // Damage per second by source, and what a player does that the rating does not judge. Used to look for trends.
+  const by = {}, src = h => h.id === 1 ? 'melee' : WW_DAMAGE.includes(h.id) ? 'ww' : h.id === 10610 ? 'wf' : [412609, 412613].includes(h.id) ? 'dwound' : h.id === 20647 ? 'ex' : Object.keys(SPELL).find(k => SPELL[k].includes(h.id)) || 'other';
+  for (const h of hits) if (h.amt) by[src(h)] = (by[src(h)] || 0) + h.amt / (f.dur / 1000);
+  for (const k in by) by[k] = Math.round(by[k]);
+  const press = casts.filter(c => GLOBAL.has(c.id)), quiet = []; let q = 0;
+  for (const c of [...press, { t: end }]) { if (c.t - q > 4000) quiet.push([sec(q), sec(c.t)]); q = Math.max(q, c.t); }
+  const inEx = ids => exSec >= 6 ? r2(casts.filter(c => ids.includes(c.id) && c.t >= xs).length / exSec * 60) : null;
+  const landed = hits.filter(h => ['hit', 'crit', 'glance', 'block'].includes(h.type) && h.id !== 1), hsRage = casts.filter(c => c.id === 11567 && c.t < xs && c.rage != null).map(c => c.rage);
+  const habit = {
+    presses: r1(press.length / onMin), sunder: r2(n('sun') / mins), rend: r2(n('rend') / mins), sapper: n('sap'), cleaveShare: n('hs') + n('cl') ? r2(n('cl') / (n('hs') + n('cl'))) : null,
+    hsRage: hsRage.length > 3 ? median(hsRage) : null, exWw: inEx([1680]), exBt: inEx([23894]), exDump: inEx([11567, 20569]), dwCount: n('dw'), dwLeft: n('dw') ? sec(f.dur - of('dw').at(-1).t) : null,
+    reck: n('reck') ? 1 : 0, rage: n('rage'), brage: r2(n('brage') / mins), crit: landed.length ? Math.round(100 * landed.filter(h => h.type === 'crit').length / landed.length) : null, wf: r1(hits.filter(h => h.id === 10610).length / mins), swings: r1(hits.filter(h => h.id === 1).length / mins),
+  };
+  const out = {
     v: SCORE_VERSION, boss: f.boss, name: f.name, player: f.player, kill: f.kill, link: f.link || null, dur: sec(f.dur),
-    dps: Math.round(total / (f.dur / 1000)), aplDps: Math.round(ref.dps), score: max ? Math.round(100 * got / max) : null,
+    dps: Math.round(total / (f.dur / 1000)), aplDps: Math.round(ref.dps), score: null,
     targets: r1(targets), uptime: Math.round(100 * (1 - off / end)), death: f.death ? sec(f.death) : null, execAt: xs < end ? sec(xs) : null,
     parts, sunder: n('sun'), sapper: n('sap'),
     stance: { perMin: r1(st.length / onMin), visits, empty, full },
     cds: { dw: of('dw').map(c => sec(c.t)), reck: of('reck').map(c => sec(c.t)), rage: of('rage').map(c => sec(c.t)) },
+    by, habit, quiet: quiet.slice(0, 40),
   };
+  return rate(out, apl);
+}
+const GLOBAL = new Set([23894, 1680, 20662, 11585, 1310222, 11574, 7373, 1329555, 11597, 11551, 11556, 11581, 20617, 11578, 402927, 5246, 1719, 20230, 6554, 12323]);
+
+/**
+ * Rates a scored fight from its parts, so stored fights follow a change here without being read again. Abilities count
+ * by the damage they are worth at this fight's length and number of targets, Overpower by the dodges the player got.
+ * limit is how much of the APL's pace this boss allows (see core/trends.js), 1 for all of it.
+ */
+export function rate(s, apl, limit = 1) {
+  const worth = aplAt(apl, 'bis', s.dur, s.targets).worth; let got = 0, max = 0;
+  for (const [k, p] of Object.entries(s.parts)) {
+    const cap = k === 'op' ? 1 : limit;
+    p.ratio = Math.min(1, p.you / (p.apl * cap));
+    let w = worth[k] ?? PER_CAST[k] * p.apl;
+    if (k === 'op') w = PER_CAST.op * p.windows / (s.dur / 60);
+    if (k === 'ham' && s.targets > 1) w *= Math.max(0, 2 - s.targets);
+    got += w * p.ratio; max += w; p.dps = Math.round(w * (1 - p.ratio));
+  }
+  s.score = max ? Math.round(100 * got / max) : null; s.limit = limit;
+  return s;
 }
 
 /** Plain-language things to fix, biggest first. */
@@ -129,7 +155,7 @@ export function advice(s) {
     rs: 'Press it before Hamstring when both main cooldowns are away.',
   };
   for (const [k, p] of Object.entries(s.parts)) if (p.dps >= 2 && p.ratio < 0.93)
-    out.push({ k, dps: p.dps, t: `More ${LABEL[k]}`, d: why[k], kind: VALUE[k][1] });
+    out.push({ k, dps: p.dps, t: `More ${LABEL[k]}`, d: why[k] });
   if (s.stance.visits >= 4 && s.stance.empty / s.stance.visits > 0.1) out.push({ k: 'battle', dps: 1, t: `${s.stance.empty} of ${s.stance.visits} Battle Stance trips used nothing`, d: 'Only swap when Overpower, Spearing Strike or Rend is ready to press.' });
   const dw = s.cds.dw;
   if (!dw.length) out.push({ k: 'dw', dps: 20, t: 'No Death Wish', d: 'Use it once per kill, timed to end with the boss.', kind: 'estimated' });
@@ -143,6 +169,6 @@ export const median = a => { const b = a.filter(x => x != null).sort((x, y) => x
 export function middle(list) {
   if (!list.length) return null;
   const parts = {};
-  for (const k of Object.keys(WEIGHT)) { const v = median(list.map(s => s.parts[k]?.you)); if (v != null) parts[k] = { you: r2(v) }; }
+  for (const k of Object.keys(LABEL)) { const v = median(list.map(s => s.parts[k]?.you)); if (v != null) parts[k] = { you: r2(v) }; }
   return { dps: Math.round(median(list.map(s => s.dps))), score: Math.round(median(list.map(s => s.score))), dur: Math.round(median(list.map(s => s.dur))), uptime: Math.round(median(list.map(s => s.uptime))), parts, stance: { perMin: r1(median(list.map(s => s.stance.perMin))) }, dwLeft: median(list.map(s => s.cds.dw.length ? s.dur - s.cds.dw.at(-1) : null)) };
 }

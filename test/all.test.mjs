@@ -1,8 +1,10 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
-import { score, advice, aplAt, middle } from '../core/score.js';
+import { score, advice, aplAt, middle, rate } from '../core/score.js';
 import { LogReader, fields, stamp } from '../core/combatlog.js';
 import { parseLink, parseCharacter, parseGuild, playerKey, Wcl } from '../core/wcl.js';
 import { update } from '../scripts/update.mjs';
+import { SimBook, packGear } from '../core/sim.js';
+import { bossLimit, downtime, overperformers, habits } from '../core/trends.js';
 import { BOSSES } from '../core/bosses.js';
 const apl = JSON.parse(readFileSync(new URL('../data/apl.json', import.meta.url)));
 
@@ -41,32 +43,56 @@ test('combat log: quotes, midnight, rage, crits, misses, pets left out', () => {
   assert.equal(score(f, apl).dps, 28);
 });
 // Stands in for the real API, answering in its documented shape.
-function mock({ fail, spent = () => 5 } = {}) {
+function mock({ fail, spent = () => 5, many = 14 } = {}) {
   let calls = 0; const f = fake();
   const fetcher = async (u, o) => { calls++; const { query: q, variables: v } = JSON.parse(o.body); let data;
-    if (q.includes('characterRankings')) { if (fail === v.e) return { ok: true, status: 200, json: async () => ({ errors: [{ message: 'boom' }] }) }; data = { worldData: { encounter: { name: 'x', characterRankings: { rankings: Array.from({ length: 14 }, (_, i) => ({ name: 'P' + i, amount: 1500 - i + .4, startTime: 1, server: { name: 'PvP', region: 'US' }, report: i === 2 ? {} : { code: 'A'.repeat(15) + 'abcdefghijklmn'[i], fightID: 1 } })) } } }, rateLimitData: { limitPerHour: 3600, pointsSpentThisHour: spent(calls), pointsResetIn: 9 } }; }
-    else if (q.includes('masterData')) data = { reportData: { report: { title: 't', fights: BOSSES.slice(0, 1).map(b => ({ id: 1, encounterID: b.id, name: b.name, kill: true, startTime: 1000, endTime: 181000, friendlyPlayers: [1] })), masterData: { actors: Array.from({ length: 14 }, (_, i) => ({ id: i + 1, name: 'P' + i, server: 'PvP', subType: 'Warrior' })) } } } };
-    else if (q.includes('dataType:Deaths')) data = { reportData: { report: { events: { data: [] } } } };
-    else { const c = q.includes('dataType:Casts'), all = c ? f.casts.map(x => ({ timestamp: 1000 + x.t, type: 'cast', sourceID: v.s, abilityGameID: x.id, resourceActor: 1, classResources: [{ type: 1, amount: x.rage * 10, max: 1000 }] })) : f.hits.map(x => ({ timestamp: 1000 + x.t, type: 'damage', sourceID: v.s, targetID: 9, abilityGameID: x.id, hitType: x.type === 'dodge' ? 7 : 1, amount: x.amt }));
-      const half = all.length >> 1, first = v.a === 1000; data = { reportData: { report: { events: { data: first ? all.slice(0, half) : all.slice(half), nextPageTimestamp: first ? 5000 : null } } } }; }
+    if (q.includes('characterRankings')) { if (fail === v.e) return { ok: true, status: 200, json: async () => ({ errors: [{ message: 'boom' }] }) }; data = { worldData: { encounter: { name: 'x', characterRankings: { rankings: Array.from({ length: many }, (_, i) => ({ name: 'P' + i, amount: 1500 - i + .4, startTime: 1, server: { name: 'PvP', region: 'US' }, report: i === 2 ? {} : { code: 'A'.repeat(12) + String(v.e) .slice(-2) + String(i).padStart(2, '0'), fightID: 1 } })) } } } }; }
+    else if (q.includes('rateLimitData')) data = { rateLimitData: { limitPerHour: 3600, pointsSpentThisHour: spent(calls), pointsResetIn: 9 } };
+    else if (q.includes('masterData')) data = { reportData: { report: { title: 't', fights: BOSSES.slice(0, 1).map(b => ({ id: 1, encounterID: b.id, name: b.name, kill: true, startTime: 1000, endTime: 181000, friendlyPlayers: [1] })), masterData: { actors: Array.from({ length: many }, (_, i) => ({ id: i + 1, name: 'P' + i, server: 'PvP', subType: 'Warrior' })) } } } };
+    else { const page = l => { const half = l.length >> 1, first = v.a === 1000; return { data: first ? l.slice(0, half) : l.slice(half), nextPageTimestamp: first ? 5000 : null }; };
+      const casts = f.casts.map(x => ({ timestamp: 1000 + x.t, type: 'cast', sourceID: v.s, abilityGameID: x.id, resourceActor: 1, classResources: [{ type: 1, amount: x.rage * 10, max: 1000 }] })), dmg = f.hits.map(x => ({ timestamp: 1000 + x.t, type: 'damage', sourceID: v.s, targetID: 9, abilityGameID: x.id, hitType: x.type === 'dodge' ? 7 : 1, amount: x.amt }));
+      const gear = Array.from({ length: 18 }, (_, i) => ({ id: 100 + i, permanentEnchant: i === 15 ? 1900 : undefined }));
+      data = { reportData: { report: q.includes('casts:events') ? { casts: page(casts), dmg: page(dmg), deaths: { data: [] }, info: { data: [{ type: 'combatantinfo', gear }] } } : { events: page(q.includes('dataType:Casts') ? casts : dmg) } } }; }
     return { ok: true, status: 200, json: async () => ({ data }) }; };
   return { wcl: new Wcl('x', 'client', fetcher), calls: () => calls };
 }
-test('daily job: ten per boss, skips hidden logs, reuses yesterday, keeps a boss that fails', async () => {
-  const m = mock(), a = await update({ wcl: m.wcl, apl, old: null, log() {}, pause: 0 });
-  assert.equal(Object.keys(a.bosses).length, BOSSES.length); const t = a.bosses[3337].top;
-  assert.equal(t.length, 10); assert.deepEqual([t[2].player, t[2].rank, t[0].s.dps], ['P3', 3, 1500]); assert.ok(t[0].s.score >= 97);
-  assert.ok(!JSON.stringify(a).includes('"casts"')); assert.ok(middle(t.map(x => x.s)).dps > 1400);
-  const n = mock({ fail: 3338 }), b = await update({ wcl: n.wcl, apl, old: a, log() {}, pause: 0 });
-  assert.equal(n.calls(), BOSSES.length); assert.deepEqual(b.late, [3338]); assert.equal(b.bosses[3338].top.length, 10);
+const go = (m, o = {}) => update({ wcl: m.wcl, apl, log() {}, pause: 0, sleep: async () => {}, depth: 10, ...o });
+test('daily job: ten per boss, skips hidden logs, reuses the last run, keeps a boss that fails', async () => {
+  const m = mock(), a = (await go(m)).top; assert.equal(Object.keys(a.bosses).length, BOSSES.length); const t = a.bosses[3337].top;
+  assert.deepEqual([t[2].player, t[0].s.dps], ['P3', 1500]); assert.ok(t[0].s.score >= 97); assert.ok(!JSON.stringify(a).includes('"casts"')); assert.ok(middle(t.map(x => x.s)).dps > 1400);
+  const n = mock({ fail: 3338 }), b = (await go(n, { old: a })).top; assert.ok(n.calls() <= BOSSES.length * 2 + 1); assert.deepEqual(b.late, [3338]); assert.equal(b.bosses[3338].top.length, t.length);
 });
-test('daily job: waits for the hourly limit to reset, then finishes', async () => {
-  let slept = 0; const m = mock({ spent: () => slept ? 5 : 3500 });
-  const a = await update({ wcl: m.wcl, apl, old: null, log() {}, pause: 0, sleep: async ms => { if (ms > 1000) slept += ms; } });
-  assert.ok(slept >= 9000); assert.deepEqual(a.late, []); assert.equal(Object.keys(a.bosses).length, BOSSES.length);
+test('daily job: waits for the hourly limit, and stops in time when it cannot', async () => {
+  let clock = 0; const m = mock({ spent: () => clock > 5000 ? 5 : 3500 }), sleep = async ms => { clock += ms; };
+  const a = await go(m, { sleep, now: () => clock }); assert.ok(clock >= 9000); assert.deepEqual(a.top.late, []);
+  clock = 0; const b = await go(mock({ spent: () => 3500 }), { old: a.top, sleep, now: () => clock, until: 1000 }); assert.equal(b.top.late.length, BOSSES.length); assert.equal(b.top.bosses[3337].top.length, a.top.bosses[3337].top.length);
+});
+test('daily job: goes deeper over several runs without losing what it had', async () => {
+  const one = await go(mock({ many: 40 }), { depth: 40, until: 1e9, now: (() => { let n = 0; return () => n++ > 700 ? 2e9 : 0; })() }), d1 = one.deep.bosses[3337].top.length; assert.equal(one.top.bosses[3337].top.length, 10); assert.ok(d1 >= 0);
+  const m = mock({ many: 40 }), two = await go(m, { depth: 40, old: one.top, deep: one.deep }); assert.equal(two.top.bosses[3337].top.length + two.deep.bosses[3337].top.length, 39); assert.ok(two.trends.fights >= 39 * BOSSES.length); assert.ok(!two.trends.over.length);
+  const k = mock({ many: 40 }); await go(k, { depth: 40, old: two.top, deep: two.deep }); assert.ok(k.calls() <= BOSSES.length * 2 + 1, k.calls());
 });
 test('character and guild links', () => {
   assert.deepEqual(parseCharacter('https://forever.warcraftlogs.com/character/us/pvp/nova%20nova?zone=1'), { region: 'us', server: 'pvp', name: 'Nova Nova' });
   assert.deepEqual(parseGuild('https://forever.warcraftlogs.com/guild/id/12345'), { id: 12345 }); assert.deepEqual(parseGuild('https://forever.warcraftlogs.com/guild/eu/pvp/numen'), { region: 'eu', server: 'pvp', name: 'numen' });
   assert.equal(parseCharacter('https://forever.warcraftlogs.com/reports/wxpDvN4XM7tkQWVF'), null); assert.equal(playerKey({ region: 'US', server: "Zul'Gurub East", name: 'Nova Nova' }), 'us/zulgurub-east/nova nova');
+});
+test('daily job: sims each player once, and again when the APL changes', async () => {
+  let runs = 0; const sim = { name: id => 'item ' + id, run(gear, sec, n) { runs++; assert.equal(gear[14][0], 115); assert.equal(gear[14][1], 1900); assert.equal(gear[3][0], 114); assert.deepEqual([sec, n], [180, 1]); return { dps: 1000, unknown: 0 }; } };
+  const a = await go(mock(), { sim }), was = runs; assert.ok(was > 0); assert.deepEqual(a.top.bosses[3337].top[0].weapons, ['item 115', 'item 116']);
+  assert.ok(a.trends.over.length); assert.equal(a.trends.over[0].sim, 1000); assert.ok(a.trends.steady.length); assert.ok(a.trends.bosses[3337].limit > .9);
+  await go(mock(), { old: a.top, sim }); assert.equal(runs, was); await go(mock(), { old: a.top, sim, apl: { ...apl, version: 'v6' } }); assert.ok(runs > was);
+});
+test('sim request: slots, enchants, two-handers refused', () => {
+  const db = { items: [{ id: 115, name: 'MH', handType: 2, weaponSpeed: 2.6, icon: 'x', sources: [] }, { id: 116, name: 'OH', handType: 3, weaponSpeed: 2.6 }, { id: 9, handType: 4, weaponSpeed: 3.6 }], enchants: [{ effectId: 1900, name: 'Crusader', icon: 'y' }], consumables: [{ id: 13452 }, { id: 5 }], spellEffects: [], itemEffectRandPropPoints: [] };
+  const book = new SimBook(JSON.parse(readFileSync(new URL('../data/sim-base.json', import.meta.url))), db), gear = packGear(Array.from({ length: 18 }, (_, i) => ({ id: 100 + i, permanentEnchant: i === 15 ? 1900 : 0 })));
+  const q = book.request(gear, 99, 2), p = q.request.raid.parties[0].players[0]; assert.equal(q.request.encounter.targets.length, 2); assert.equal(q.unknown, 15); assert.deepEqual(p.equipment.items[14], { id: 115, enchant: 1900 });
+  assert.equal(p.database.items[0].icon, undefined); assert.deepEqual(p.database.consumables, [{ id: 13452 }]); assert.equal(p.rotation.type, 'TypeAPL'); gear[14] = [9, 0]; assert.equal(book.request(gear, 99, 2), null);
+});
+test('trends: boss limit, downtime, who beats the sim and what they do', () => {
+  const top = Array.from({ length: 10 }, (_, i) => { const s = score(fake({ dur: 120, k: .6 + i * .005, op: 1 }), apl); s.quiet = [[30, 41]]; s.habit.rend = i; s.dps = 1000 + i * 20; return { player: 'P' + i, s, sim: { dps: 1000 } }; });
+  const lim = bossLimit(top); assert.ok(lim > .6 && lim < .68, lim); assert.deepEqual(downtime(top).windows, [[30, 40]]);
+  const before = rate(top[9].s, apl).score, after = rate(top[9].s, apl, lim).score; assert.ok(after > before + 15, `${before} ${after}`);
+  const bosses = Object.fromEntries([1, 2, 3, 4, 5].map(i => [i, { top }])), o = overperformers(bosses); assert.equal(o[0].p.player, 'P9'); assert.ok(o[0].over > .07);
+  const h = habits(o, bosses).find(x => x.k === 'rend'); assert.ok(h.r > .95 && h.solid && h.n === 50);
 });

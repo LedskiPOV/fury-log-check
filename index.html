@@ -20,14 +20,16 @@
   <div class="msg"><p id="status" role="status"></p><div id="pick"></div></div>
 </header>
 <div class="app">
-  <nav id="side" aria-label="Bosses"><div id="sets"></div><div id="strip"></div></nav>
+  <nav id="side" aria-label="Bosses"><div id="sets"></div><div id="views"></div><div id="strip"></div></nav>
   <main>
+    <section id="trends" hidden></section>
     <section id="detail"></section>
     <section id="group"></section>
     <section id="board"></section>
     <details id="how"><summary>How the rating works</summary>
       <p>Each ability is compared with how often APL v5 presses it in WoWSims, for the same fight length and number of targets. Time out of melee range is left out and shown on its own.</p>
-      <p>Abilities count by how much DPS they are worth, so Bloodthirst and Whirlwind weigh the most. Overpower is judged on the dodges you got, and Execute on the last stretch of the fight.</p>
+      <p>Abilities count by the damage they are worth at that fight's length and number of targets, so Whirlwind and Cleave weigh more on cleave fights. Overpower counts by how many dodges you got, and Execute on the last stretch of the fight.</p>
+      <p>Some bosses slow everyone down. Where even the second best of the top 10 cannot reach v5's pace, the rating is measured against that pace instead.</p>
       <p>Gear is not part of the rating, so a well-geared player can out-damage someone with a higher rating.</p>
       <p id="fine"></p>
     </details>
