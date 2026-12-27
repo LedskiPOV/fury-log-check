@@ -1,0 +1,26 @@
+// Encounter ids as Warcraft Logs and the combat log name them. Order is the order shown on the page.
+export const BOSSES = [
+  [3337, 'Bandalar, Summit Guardian', 'Hyjal Summit'],
+  [3338, 'Old Gloomlurker', 'Hyjal Summit'],
+  [3345, 'Gharalis the Abyssal', 'Hyjal Summit'],
+  [3346, 'Kathris the Haunted', 'Hyjal Summit'],
+  [3344, 'Ancient of Decay', 'Hyjal Summit'],
+  [3339, 'Time-Lost Battalion', 'Hyjal Summit'],
+  [3340, 'Sylvestris and Stormwraith', 'Hyjal Summit'],
+  [3341, 'Priestess of the Eclipse', 'Hyjal Summit'],
+  [3342, "The Restoration of Ala'ro", 'Hyjal Summit'],
+  [3343, 'Tracker Stillwind', 'Hyjal Summit'],
+  [3347, 'Council of Thorns', 'Hyjal Summit'],
+  [3348, 'Nythus the Dreambound', 'Hyjal Summit'],
+  [3349, 'The Wild King', 'Hyjal Summit'],
+  [3483, 'Well of Sorrow', 'Barrow Deeps'],
+  [3489, 'Khalith the Dreadspinner', 'Barrow Deeps'],
+  [3484, 'Amethrax', 'Barrow Deeps'],
+  [3491, 'Chillhowl', 'Barrow Deeps'],
+  [3486, 'Elder Tangleclaw', 'Barrow Deeps'],
+  [3485, 'Torment of the Sayaad', 'Barrow Deeps'],
+  [3487, "Del'lynar Songwood", 'Barrow Deeps'],
+  [3490, 'Sonya Darkhallow', 'Barrow Deeps'],
+  [3488, 'Umbrinoth', 'Barrow Deeps'],
+].map(([id, name, raid]) => ({ id, name, raid }));
+export const BOSS_BY_ID = new Map(BOSSES.map(b => [b.id, b]));

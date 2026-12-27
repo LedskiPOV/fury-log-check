@@ -1,0 +1,43 @@
+name: Update top 10 and publish
+on:
+  schedule:
+    - cron: '23 5 * * *' # every day, 05:23 UTC
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: node --test
+      - run: node scripts/update.mjs
+        env:
+          WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}
+          WCL_CLIENT_SECRET: ${{ secrets.WCL_CLIENT_SECRET }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}/
+      - name: Put the page together
+        env: { PUBLIC_ID: '${{ vars.WCL_PUBLIC_CLIENT_ID }}' }
+        run: |
+          mkdir _site && cp -r index.html style.css app.js core data _site/
+          node -e 'require("fs").writeFileSync("_site/config.json", JSON.stringify({ clientId: process.env.PUBLIC_ID || "" }))'
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      # GitHub switches off schedules in repositories with no commits for 60 days. This keeps the daily run on.
+      - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/site.yml/enable"
+        if: github.event_name == 'schedule'
+        env: { GH_TOKEN: '${{ github.token }}' }
