@@ -79,5 +79,17 @@ jobs:
           node -e 'require("fs").writeFileSync("_site/config.json", JSON.stringify({ clientId: process.env.PUBLIC_ID || "" }))'
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
+      # GitHub sometimes cannot find the page it was handed a moment ago, so try up to three times.
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+      - id: again
+        if: steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.again.outcome == 'failure'
+        run: sleep 120
+      - if: steps.again.outcome == 'failure'
         uses: actions/deploy-pages@v4
