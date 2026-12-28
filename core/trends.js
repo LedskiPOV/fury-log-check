@@ -22,20 +22,26 @@ export function downtime(list) {
   return { step: 5, share: out, windows, idle: with_.length ? r2(median(with_.map(p => p.s.quiet.reduce((a, [x, y]) => a + y - x, 0) / p.s.dur))) : null };
 }
 /**
- * Damage against APL v5 in the player's own gear, then against the other top players on that boss. The second step takes
- * out what the whole boss shares, such as short kills or bonus damage phases. The sim keeps every target alive all fight,
- * so it asks too much of whoever hits more targets. The third step takes that out, measured across all kills.
+ * Damage against APL v5 in the player's own gear, then against the other top players on that boss, which takes out what
+ * the whole boss shares, such as short kills or bonus damage phases. Two things are then allowed for, measured across all
+ * kills: the sim keeps every target alive all fight, so it asks too much of whoever hits more of them, and it gets more
+ * out of Recklessness than players do.
  */
 export function overperformers(bosses) {
-  const out = []; let xy = 0, xx = 0;
+  const out = [], by = new Map();
   for (const [id, b] of Object.entries(bosses)) {
     const l = b.top.filter(p => p.sim?.dps); if (l.length < 5) continue;
-    const m = median(l.map(p => p.s.dps / p.sim.dps)), t = median(l.map(p => p.s.targets));
-    for (const p of l) { const o = { boss: Number(id), p, vsSim: r2(p.s.dps / p.sim.dps), over: p.s.dps / p.sim.dps / m - 1, dt: p.s.targets - t }; xy += o.dt * o.over; xx += o.dt ** 2; out.push(o); }
+    const m = median(l.map(p => p.s.dps / p.sim.dps)), g = l.map(p => ({ boss: Number(id), p, vsSim: r2(p.s.dps / p.sim.dps), over: p.s.dps / p.sim.dps / m - 1, t: p.s.targets || 1, k: p.sim.reck ? 1 : 0 }));
+    for (const f of ['t', 'k']) { const a = mean(g.map(o => o[f])); for (const o of g) o['d' + f] = o[f] - a; }
+    const a = mean(g.map(o => o.over)); for (const o of g) o.dy = o.over - a;
+    by.set(id, g); out.push(...g);
   }
-  const slope = xx ? xy / xx : 0, by = new Map();
-  for (const o of out) { o.over -= slope * o.dt; if (!by.has(o.boss)) by.set(o.boss, []); by.get(o.boss).push(o); }
-  for (const l of by.values()) { const m = median(l.map(o => o.over)); for (const o of l) { o.over = Math.round(1000 * (o.over - m)) / 1000; delete o.dt; } }
+  const sum = f => out.reduce((a, o) => a + f(o), 0), tt = sum(o => o.dt ** 2), kk = sum(o => o.dk ** 2), tk = sum(o => o.dt * o.dk), ty = sum(o => o.dt * o.dy), ky = sum(o => o.dk * o.dy), det = tt * kk - tk ** 2;
+  const [ct, ck] = det > 1e-9 ? [(ty * kk - ky * tk) / det, (ky * tt - ty * tk) / det] : [tt ? ty / tt : 0, kk ? ky / kk : 0];
+  for (const g of by.values()) {
+    for (const o of g) o.over -= ct * o.dt + ck * o.dk;
+    const m = median(g.map(o => o.over)); for (const o of g) { o.over = Math.round(1000 * (o.over - m)) / 1000; for (const f of ['t', 'k', 'dt', 'dk', 'dy']) delete o[f]; }
+  }
   return out.sort((a, b) => b.over - a.over);
 }
 export const HABITS = {

@@ -1,9 +1,11 @@
 // Runs the WoWSims engine (MIT licence) in Node: v5 in a player's own gear. The job goes on without it if it fails.
 import { readFile } from 'node:fs/promises'; import { gunzipSync } from 'node:zlib'; import vm from 'node:vm';
 import { SimBook } from '../core/sim.js';
+import { wire } from './wire.mjs';
 const SITE = 'https://www.wowsims.com/forever';
 
-export async function engine(wasmExec, log = console.log) {
+export async function engine(wasmExec, protos, log = console.log) {
+  const form = await wire(protos);
   const get = async p => { const r = await fetch(`${SITE}/${p}`); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r; };
   const [wasm, db, base] = await Promise.all([get('lib.wasm.gz').then(r => r.arrayBuffer()), get('assets/database/db.json').then(r => r.json()), readFile(new URL('../data/sim-base.json', import.meta.url), 'utf8').then(JSON.parse)]);
   vm.runInThisContext(await readFile(wasmExec, 'utf8'));
@@ -15,9 +17,9 @@ export async function engine(wasmExec, log = console.log) {
   const book = new SimBook(base, db);
   const one = (gear, sec, n, reck) => {
     const q = book.request(gear, sec, n, 400, reck); if (!q) return null;
-    const out = globalThis.raidSimJson(JSON.stringify(q.request)); if (!out) throw new Error('the engine refused the request');
-    const r = JSON.parse(out); if (r.error?.message) throw new Error(r.error.message.slice(0, 200));
-    return { dps: r.raidMetrics.dps.avg, unknown: q.unknown };
+    const out = globalThis.raidSim(form.encode(q.request)); if (!out) throw new Error('the engine refused the request');
+    const r = form.result(out); if (r.error) throw new Error(r.error.slice(0, 200)); if (!(r.dps > 0)) throw new Error('the engine gave no DPS');
+    return { dps: r.dps, unknown: q.unknown };
   };
   return {
     name: id => book.name(id),

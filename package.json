@@ -1,1 +1,1 @@
-{"type":"module","private":true}
+{"type":"module","private":true,"dependencies":{"protobufjs":"^7.6.6"}}

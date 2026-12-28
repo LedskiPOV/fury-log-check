@@ -1,7 +1,7 @@
 name: Check the WoWSims engine
 on:
   push:
-    paths: [scripts/engine.mjs, scripts/engine-check.mjs, core/sim.js, data/sim-base.json]
+    paths: [scripts/engine.mjs, scripts/wire.mjs, scripts/engine-check.mjs, core/sim.js, data/sim-base.json]
   workflow_dispatch:
 permissions: { contents: read }
 jobs:
@@ -13,6 +13,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: |
-          V=$(curl -fsS https://raw.githubusercontent.com/wowsims/forever/master/go.mod | sed -n 's/^toolchain //p')
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/wowsims/forever "$RUNNER_TEMP/wowsims"
+          git -C "$RUNNER_TEMP/wowsims" sparse-checkout set proto
+          V=$(sed -n 's/^toolchain //p' "$RUNNER_TEMP/wowsims/go.mod")
           curl -fsS "https://raw.githubusercontent.com/golang/go/$V/lib/wasm/wasm_exec.js" -o "$RUNNER_TEMP/wasm_exec.js"
-          WASM_EXEC="$RUNNER_TEMP/wasm_exec.js" node scripts/engine-check.mjs
+          npm ci --silent
+          PROTOS="$RUNNER_TEMP/wowsims/proto" WASM_EXEC="$RUNNER_TEMP/wasm_exec.js" node scripts/engine-check.mjs

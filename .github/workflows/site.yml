@@ -24,12 +24,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       # The WoWSims engine is a Go program. Its loader comes with the Go version it was built with.
-      - name: Get the loader for the WoWSims engine
+      - name: Get what the WoWSims engine needs
         continue-on-error: true
         run: |
-          V=$(curl -fsS https://raw.githubusercontent.com/wowsims/forever/master/go.mod | sed -n 's/^toolchain //p')
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/wowsims/forever "$RUNNER_TEMP/wowsims"
+          git -C "$RUNNER_TEMP/wowsims" sparse-checkout set proto
+          V=$(sed -n 's/^toolchain //p' "$RUNNER_TEMP/wowsims/go.mod")
           curl -fsS "https://raw.githubusercontent.com/golang/go/$V/lib/wasm/wasm_exec.js" -o "$RUNNER_TEMP/wasm_exec.js"
+          npm ci --silent
           echo "WASM_EXEC=$RUNNER_TEMP/wasm_exec.js" >> "$GITHUB_ENV"
+          echo "PROTOS=$RUNNER_TEMP/wowsims/proto" >> "$GITHUB_ENV"
       - run: node scripts/update.mjs
         env:
           WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}

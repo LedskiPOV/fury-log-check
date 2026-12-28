@@ -88,6 +88,8 @@ export function trends(whole, top, at) {
   return { at, fights: Object.values(usable).reduce((a, b) => a + b.top.length, 0), simmed: over.length, bosses: Object.fromEntries(Object.entries(usable).map(([id, b]) => { const ten = b.top.slice(0, STEP); return [id, { n: b.top.length, limit: bossLimit(ten), ...downtime(ten) }]; })), over: over.slice(0, 30).map(short), steady, habits: habits(over, usable) };
 }
 
+// Led Ski's gear, which v5 does about 1,054 DPS in.
+const CHECK = [[12640, 2543], [19491, 0], [272741, 0], [272414, 7667], [252484, 1891], [12936, 1885], [15063, 2563], [272403, 0], [15062, 2543], [272716, 0], [12548, 0], [19325, 0], [11815, 0], [13965, 0], [22384, 1900], [871, 1900], [19107, 0]];
 if (process.argv[1]?.endsWith('update.mjs')) {
   const { WCL_CLIENT_ID: id, WCL_CLIENT_SECRET: secret, SITE_URL } = process.env;
   const save = (n, d) => d && writeFile(new URL(`../data/${n}.json`, import.meta.url), JSON.stringify(d));
@@ -101,7 +103,9 @@ if (process.argv[1]?.endsWith('update.mjs')) {
   if (!r.ok) throw new Error(`Warcraft Logs refused the key (${r.status}).`);
   const apl = JSON.parse(await readFile(new URL('../data/apl.json', import.meta.url)));
   let sim = null;
-  if (process.env.WASM_EXEC) try { sim = await (await import('./engine.mjs')).engine(process.env.WASM_EXEC); console.log('WoWSims engine ready.'); } catch (e) { console.log(`No WoWSims engine this time: ${e.message}`); }
+  if (process.env.WASM_EXEC) try { sim = await (await import('./engine.mjs')).engine(process.env.WASM_EXEC, process.env.PROTOS);
+    // A quick sim first: an engine that answers wrongly is worse than none.
+    const t = sim.run(CHECK, 120, 1); if (!t || Math.abs(t.dps - 1054) > 60) throw new Error(`the test sim gave ${t?.dps}, not about 1054`); console.log(`WoWSims engine ready, test sim ${t.dps}.`); } catch (e) { sim = null; console.log(`No WoWSims engine this time: ${e.message}`); }
   const wcl = new Wcl((await r.json()).access_token), res = await update({ wcl, apl, old, deep, sim, until: Date.now() + Number(process.env.MAX_MINUTES || 330) * 60000 });
   if (!Object.keys(res.top.bosses).length) throw new Error('No boss could be read.');
   await save('top', res.top); await save('deep', res.deep); await save('trends', res.trends);
