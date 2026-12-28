@@ -30,8 +30,8 @@ export async function update({ wcl, apl, old = null, deep = null, sim = null, de
   const room = async () => { const l = await wcl.limit(); reset = l.pointsResetIn; if (l.pointsSpentThisHour > l.limitPerHour * .92) throw Object.assign(new Error('hourly limit nearly used'), { code: 429 }); return l; };
   // APL v5 in this player's gear, for the same length and targets. Kept until the APL changes.
   const against = e => {
-    if (!sim || !e.gear || e.sim?.apl === apl.version) return;
-    try { const r = sim.run(e.gear, e.s.dur, e.s.targets); e.sim = r ? { ...r, apl: apl.version } : { dps: null, apl: apl.version }; e.weapons = [sim.name(e.gear[14][0]), sim.name(e.gear[15][0])]; } catch (x) { log(`  no sim for ${e.player}: ${x.message}`); }
+    const reck = !!e.s.habit?.reck; if (!sim || !e.gear || (e.sim?.apl === apl.version && !!e.sim.reck === reck)) return;
+    try { const r = sim.run(e.gear, e.s.dur, e.s.targets, reck); e.sim = { ...(r || { dps: null }), apl: apl.version, reck }; e.weapons = [sim.name(e.gear[14][0]), sim.name(e.gear[15][0])]; } catch (x) { log(`  no sim for ${e.player}: ${x.message}`); }
   };
   for (const b of BOSSES) {
     try { if (!await step(async () => { await room(); lists.set(b.id, (await wcl.top(b.id)).slice(0, depth)); })) break; } catch (e) { if (e.code === 401) throw e; log(`${b.name}: ${e.message}`); }
@@ -82,7 +82,9 @@ export function trends(whole, top, at) {
   const over = overperformers(usable), short = o => ({ boss: o.boss, player: o.p.player, region: o.p.region, rank: o.p.rank, link: o.p.s.link, dps: o.p.s.dps, sim: o.p.sim.dps, vsSim: o.vsSim, over: o.over, score: o.p.s.score, weapons: o.p.weapons || null, s: { dur: o.p.s.dur, targets: o.p.s.targets, parts: Object.fromEntries(Object.entries(o.p.s.parts).map(([k, p]) => [k, { you: p.you, apl: p.apl }])), habit: o.p.s.habit, by: o.p.s.by, stance: o.p.s.stance, uptime: o.p.s.uptime } });
   // Someone who stands out on several bosses is a better lead than one lucky kill.
   const who = new Map(); for (const o of over) { const k = `${o.p.player}|${o.p.server}|${o.p.region}`; if (!who.has(k)) who.set(k, []); who.get(k).push(o); }
-  const steady = [...who].filter(([, l]) => l.length >= 3).map(([k, l]) => ({ player: k.split('|')[0], server: k.split('|')[1], region: k.split('|')[2], kills: l.length, over: Math.round(1000 * l.reduce((a, o) => a + o.over, 0) / l.length) / 1000, above: l.filter(o => o.over > 0).length })).filter(p => p.over > 0).sort((a, b) => b.over - a.over).slice(0, 10);
+  // How far from chance an average is, in standard errors. Among a few dozen players the best one reaches 2 by luck alone.
+  const spread = Math.sqrt(over.reduce((a, o) => a + o.over ** 2, 0) / (over.length || 1)) || 1;
+  const steady = [...who].filter(([, l]) => l.length >= 3).map(([k, l]) => ({ player: k.split('|')[0], server: k.split('|')[1], region: k.split('|')[2], kills: l.length, over: Math.round(1000 * l.reduce((a, o) => a + o.over, 0) / l.length) / 1000, above: l.filter(o => o.over > 0).length })).map(p => ({ ...p, sure: Math.round(10 * p.over / (spread / Math.sqrt(p.kills))) / 10 })).filter(p => p.over > 0).sort((a, b) => b.over - a.over).slice(0, 10);
   return { at, fights: Object.values(usable).reduce((a, b) => a + b.top.length, 0), simmed: over.length, bosses: Object.fromEntries(Object.entries(usable).map(([id, b]) => { const ten = b.top.slice(0, STEP); return [id, { n: b.top.length, limit: bossLimit(ten), ...downtime(ten) }]; })), over: over.slice(0, 30).map(short), steady, habits: habits(over, usable) };
 }
 

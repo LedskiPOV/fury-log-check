@@ -23,14 +23,19 @@ export function downtime(list) {
 }
 /**
  * Damage against APL v5 in the player's own gear, then against the other top players on that boss. The second step takes
- * out what the whole boss shares, such as short kills or bonus damage phases.
+ * out what the whole boss shares, such as short kills or bonus damage phases. The sim keeps every target alive all fight,
+ * so it asks too much of whoever hits more targets. The third step takes that out, measured across all kills.
  */
 export function overperformers(bosses) {
-  const out = [];
+  const out = []; let xy = 0, xx = 0;
   for (const [id, b] of Object.entries(bosses)) {
-    const l = b.top.filter(p => p.sim?.dps), m = median(l.map(p => p.s.dps / p.sim.dps)); if (l.length < 5) continue;
-    for (const p of l) out.push({ boss: Number(id), p, vsSim: r2(p.s.dps / p.sim.dps), over: r2(p.s.dps / p.sim.dps / m - 1) });
+    const l = b.top.filter(p => p.sim?.dps); if (l.length < 5) continue;
+    const m = median(l.map(p => p.s.dps / p.sim.dps)), t = median(l.map(p => p.s.targets));
+    for (const p of l) { const o = { boss: Number(id), p, vsSim: r2(p.s.dps / p.sim.dps), over: p.s.dps / p.sim.dps / m - 1, dt: p.s.targets - t }; xy += o.dt * o.over; xx += o.dt ** 2; out.push(o); }
   }
+  const slope = xx ? xy / xx : 0, by = new Map();
+  for (const o of out) { o.over -= slope * o.dt; if (!by.has(o.boss)) by.set(o.boss, []); by.get(o.boss).push(o); }
+  for (const l of by.values()) { const m = median(l.map(o => o.over)); for (const o of l) { o.over = Math.round(1000 * (o.over - m)) / 1000; delete o.dt; } }
   return out.sort((a, b) => b.over - a.over);
 }
 export const HABITS = {

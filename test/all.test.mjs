@@ -78,7 +78,7 @@ test('character and guild links', () => {
   assert.equal(parseCharacter('https://forever.warcraftlogs.com/reports/wxpDvN4XM7tkQWVF'), null); assert.equal(playerKey({ region: 'US', server: "Zul'Gurub East", name: 'Nova Nova' }), 'us/zulgurub-east/nova nova');
 });
 test('daily job: sims each player once, and again when the APL changes', async () => {
-  let runs = 0; const sim = { name: id => 'item ' + id, run(gear, sec, n) { runs++; assert.equal(gear[14][0], 115); assert.equal(gear[14][1], 1900); assert.equal(gear[3][0], 114); assert.deepEqual([sec, n], [180, 1]); return { dps: 1000, unknown: 0 }; } };
+  let runs = 0; const sim = { name: id => 'item ' + id, run(gear, sec, n, reck) { runs++; assert.equal(reck, false); assert.equal(gear[14][0], 115); assert.equal(gear[14][1], 1900); assert.equal(gear[3][0], 114); assert.deepEqual([sec, n], [180, 1]); return { dps: 1000, unknown: 0 }; } };
   const a = await go(mock(), { sim }), was = runs; assert.ok(was > 0); assert.deepEqual(a.top.bosses[3337].top[0].weapons, ['item 115', 'item 116']);
   assert.ok(a.trends.over.length); assert.equal(a.trends.over[0].sim, 1000); assert.ok(a.trends.bosses[3337].limit > .9);
   await go(mock(), { old: a.top, sim }); assert.equal(runs, was); await go(mock(), { old: a.top, sim, apl: { ...apl, version: 'v6' } }); assert.ok(runs > was);
@@ -95,4 +95,10 @@ test('trends: boss limit, downtime, who beats the sim and what they do', () => {
   const before = rate(top[9].s, apl).score, after = rate(top[9].s, apl, lim).score; assert.ok(after > before + 15, `${before} ${after}`);
   const bosses = Object.fromEntries([1, 2, 3, 4, 5].map(i => [i, { top }])), o = overperformers(bosses); assert.equal(o[0].p.player, 'P9'); assert.ok(o[0].over > .07);
   const h = habits(o, bosses).find(x => x.k === 'rend'); assert.ok(h.r > .95 && h.solid && h.n === 50);
+});
+test('trends: hitting more targets is not held against anyone, and v5 gets Recklessness when the player used it', () => {
+  const top = Array.from({ length: 10 }, (_, i) => { const s = score(fake({ dur: 120 }), apl); s.targets = 2 + i * .1; s.dps = Math.round(1000 * (1 - i * .02)); return { player: 'P' + i, s, sim: { dps: 1000 } }; });
+  assert.ok(Math.max(...overperformers({ 1: { top } }).map(o => Math.abs(o.over))) < .005);
+  const book = new SimBook(JSON.parse(readFileSync(new URL('../data/sim-base.json', import.meta.url))), { items: [{ id: 1, handType: 2, weaponSpeed: 2 }], enchants: [], consumables: [], spellEffects: [], itemEffectRandPropPoints: [] }), gear = Array.from({ length: 17 }, () => [1, 0]);
+  const on = r => book.request(gear, 60, 1, 10, r).request.raid.parties[0].players[0].rotation.priorityList.find(x => x.action.groupReference?.groupName === 'Recklessness ON/OFF').hide; assert.equal(on(false), true); assert.equal(on(true), undefined); assert.equal(on(false), true);
 });

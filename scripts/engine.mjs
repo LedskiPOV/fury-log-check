@@ -13,8 +13,8 @@ export async function engine(wasmExec, log = console.log) {
   go.run(instance).catch(e => log(`Engine stopped: ${e.message}`));
   await up;
   const book = new SimBook(base, db);
-  const one = (gear, sec, n) => {
-    const q = book.request(gear, sec, n); if (!q) return null;
+  const one = (gear, sec, n, reck) => {
+    const q = book.request(gear, sec, n, 400, reck); if (!q) return null;
     const out = globalThis.raidSimJson(JSON.stringify(q.request)); if (!out) throw new Error('the engine refused the request');
     const r = JSON.parse(out); if (r.error?.message) throw new Error(r.error.message.slice(0, 200));
     return { dps: r.raidMetrics.dps.avg, unknown: q.unknown };
@@ -22,9 +22,9 @@ export async function engine(wasmExec, log = console.log) {
   return {
     name: id => book.name(id),
     /** Between two whole numbers of targets, reads between two sims. */
-    run(gear, sec, targets) {
-      const lo = Math.floor(targets), hi = Math.ceil(targets), a = one(gear, sec, lo); if (!a) return null;
-      const b = hi > lo ? one(gear, sec, hi) : a;
+    run(gear, sec, targets, reck = false) {
+      const lo = Math.floor(targets), hi = Math.ceil(targets), a = one(gear, sec, lo, reck); if (!a) return null;
+      const b = hi > lo ? one(gear, sec, hi, reck) : a;
       return { dps: Math.round(a.dps + (b.dps - a.dps) * (targets - lo)), unknown: a.unknown };
     },
   };
