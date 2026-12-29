@@ -53,11 +53,13 @@ export async function update({ wcl, apl, old = null, deep = null, sim = null, de
         const r = list[i], key = `${r.report.code}.${r.report.fightID}.${r.name}.${r.server?.name}`; if (got.get(b.id).some(e => e.key === key)) continue;
         const base = { key, rank: i + 1, player: r.name, server: r.server?.name || '', region: r.server?.region || '', date: r.startTime || null };
         let e = known.has(key) ? { ...known.get(key), ...base } : null;
+        // A kill scored before rage lost to swaps was read is read again when there is time, and kept as it was until then.
+        const was = e; if (e && !('lostMin' in e.s.stance)) e = null;
         if (!e) {
           try {
-            if (!await step(async () => { if (read % 5 === 0) await room(); e = await fromWcl(r, base); })) break;
+            if (!await step(async () => { if (read % 5 === 0) await room(); e = await fromWcl(r, base); })) { if (was && !got.get(b.id).some(x => x.key === key)) got.get(b.id).push(was); break; }
             read++; await sleep(pause);
-          } catch (x) { if (x.code === 401) throw x; log(`  skipped ${r.name}: ${x.message}`); continue; }
+          } catch (x) { if (x.code === 401) throw x; log(`  skipped ${r.name}: ${x.message}`); if (!was) continue; e = was; }
         }
         if (e) { against(e); got.get(b.id).push(e); }
       }

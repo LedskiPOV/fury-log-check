@@ -76,3 +76,4 @@ td.why{text-align:left}
 .ov>li{display:grid;grid-template-columns:auto 1fr auto;gap:14px;padding:14px 0;border-top:1px solid var(--line)}.ov ul{margin-top:6px;font-size:15px;color:var(--soft)}.ov ul b{color:var(--ink)}.num{text-align:right}.num b{font:700 30px/1 var(--head);color:var(--good)}
 #views{margin-bottom:4px}@media(max-width:820px){#views{padding:8px 16px 0}#views .boss{width:100%}}
 @media(max-width:560px){.ov>li{grid-template-columns:auto 1fr}.num{grid-column:2;text-align:left}}
+.st strong{color:var(--ink)}.st.good b{color:var(--good)}.st.mid b{color:var(--mid)}.st.bad b{color:var(--low)}p.vs{margin-top:8px}

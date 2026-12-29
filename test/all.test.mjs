@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { score, advice, aplAt, middle, rate } from '../core/score.js';
+import { swaps, rageLine, opLimit } from '../core/swaps.js';
 import { LogReader, fields, stamp } from '../core/combatlog.js';
 import { parseLink, parseCharacter, parseGuild, playerKey, Wcl } from '../core/wcl.js';
 import { update } from '../scripts/update.mjs';
@@ -15,12 +16,12 @@ export function fake({ dur = 180, k = 1, op = 1, boss = 3337, player = 'Test Fur
   every(23894, r.bt); every(1680, r.ww); every(11567, r.dump); every(7373, r.ham); every(1310222, r.ss); every(1329555, r.rs);
   every(20662, r.ex * 5, D * .8, D, 20647);
   for (let t = 500; t < D; t += 1000) hits.push({ t, id: 1, type: 'hit', amt: 200, tgt: 'a' });
-  for (let i = 0; i < 10; i++) { const t = 3000 + i * (D * .75 / 10); hits.push({ t, id: 1, type: 'dodge', amt: 0, tgt: 'a' }); if (i < 10 * op) { casts.push({ t: t + 300, id: 2457, rage: 45 }, { t: t + 500, id: 11585, rage: 25 }, { t: t + 2000, id: 2458, rage: 20 }); } }
+  for (let i = 0; i < 10; i++) { const t = 3000 + i * (D * .75 / 10); hits.push({ t, id: 1, type: 'dodge', amt: 0, tgt: 'a' }); if (i < 10 * op) { casts.push({ t: t + 300, id: 2457, rage: 22 }, { t: t + 500, id: 11585, rage: 25 }, { t: t + 2000, id: 2458, rage: 20 }); } }
   casts.push({ t: D - 38000, id: 12328, rage: 10 });
   return { boss, name: 'Bandalar, Summit Guardian', player, dur: D, kill: true, casts, hits, death: null };
 }
 test('playing at the APL rate rates about 100', () => { const s = score(fake(), apl); assert.ok(s.score >= 97, s.score); assert.equal(s.targets, 1); assert.equal(s.uptime, 100); assert.equal(s.parts.op.you, 100); assert.equal(advice(s).length, 0, JSON.stringify(advice(s))); });
-test('half the presses rates about half, and says why', () => { const s = score(fake({ k: .5, op: .5 }), apl); assert.ok(s.score > 40 && s.score < 60, s.score); assert.ok(advice(s).some(a => a.t === 'More Overpower' && a.d.includes('50%'))); });
+test('half the presses rates about half, and says why', () => { const s = score(fake({ k: .5, op: .5 }), apl); assert.ok(s.score > 40 && s.score < 60, s.score); assert.ok(advice(s).some(a => a.t === 'More Overpower' && a.d.includes('5 of the 10'))); });
 test('benchmarks are read between points', () => { assert.equal(aplAt(apl, 'yours', 180, 1).dps, 1037); assert.ok(Math.abs(aplAt(apl, 'yours', 150, 1).dps - 1045.45) < .1); assert.equal(aplAt(apl, 'yours', 900, 9).dps, 1549.6); });
 test('links', () => { assert.deepEqual(parseLink('https://forever.warcraftlogs.com/reports/wxpDvN4XM7tkQWVF?fight=1&type=damage-done&source=13'), { code: 'wxpDvN4XM7tkQWVF', fight: '1', source: 13 }); assert.equal(parseLink('hello'), null); assert.equal(parseLink('https://forever.warcraftlogs.com/character/us/pvp/nova%20nova'), null); });
 
@@ -101,4 +102,29 @@ test('trends: hitting more targets is not held against anyone, and v5 gets Reckl
   assert.ok(Math.max(...overperformers({ 1: { top } }).map(o => Math.abs(o.over))) < .005);
   const book = new SimBook(JSON.parse(readFileSync(new URL('../data/sim-base.json', import.meta.url))), { items: [{ id: 1, handType: 2, weaponSpeed: 2 }], enchants: [], consumables: [], spellEffects: [], itemEffectRandPropPoints: [] }), gear = Array.from({ length: 17 }, () => [1, 0]);
   const on = r => book.request(gear, 60, 1, 10, r).request.raid.parties[0].players[0].rotation.priorityList.find(x => x.action.groupReference?.groupName === 'Recklessness ON/OFF').hide; assert.equal(on(false), true); assert.equal(on(true), undefined); assert.equal(on(false), true);
+});
+
+test('rage lost to swaps: read from before the swap, whichever way the log shows costs and white hits', () => {
+  // The true rage. Every reading is made from it, in one of four styles.
+  const run = (pre, late) => { let rage = 30; const casts = [], hits = [], say = {}; let lost = 0, t = 0;
+    const cast = (id, cost, left) => { t += 200; const was = rage; rage = left ?? rage - cost; casts.push({ t, id, rage: [2457, 2458].includes(id) || !pre ? rage : was }); };
+    const swing = () => { t += 400; const amt = 400 + (t % 7) * 20, was = rage; rage = Math.min(100, rage + amt / 25); hits.push({ t, id: 1, type: 'hit', amt, tgt: 'a', rage: late ? was : rage }); };
+    for (let i = 0; i < 12; i++) { swing(); swing(); cast(23894, 30); swing(); swing(); if (i % 3 === 0) { swing(); swing(); } hits.push({ t: t + 10, id: 1, type: 'dodge', amt: 0, tgt: 'a' }); lost += Math.max(0, rage - 25); cast(2457, 0, Math.min(25, rage)); cast(11585, 5); cast(2458, 0); t += 3500; }
+    return { s: swaps(casts, hits, 1e9, 1), lost }; };
+  for (const pre of [true, false]) for (const late of [true, false]) { const { s, lost } = run(pre, late); assert.ok(lost > 60); assert.ok(Math.abs(s.lost - lost) < lost * .12, `${pre} ${late}: ${s.lost} for ${lost}`); assert.equal(s.dodges.filter(d => d.used).length, 12); }
+});
+test('Overpower: dodges at high rage are not held against anyone, and less so on several targets', () => {
+  assert.ok(opLimit(1) > 48 && opLimit(1) < 56 && opLimit(2) < 41 && opLimit(4) < 36);
+  const hit = (t, rage, type = 'hit') => ({ t, id: 1, type, amt: type === 'hit' ? 300 : 0, tgt: 'a', rage }), zerk = { t: 0, id: 2458, rage: 10 };
+  const one = (rage, n) => swaps([zerk], [hit(1000, rage), hit(1100, null, 'dodge'), hit(1500, rage), hit(3000, rage)], 1e9, n).dodges[0].worth;
+  assert.deepEqual([one(30, 1), one(45, 1), one(80, 1), one(30, 2), one(45, 2)], [true, true, false, true, false]);
+  assert.equal(swaps([zerk], [hit(1000, 80), hit(1100, null, 'dodge'), hit(3000, 30)], 1e9, 2).dodges[0].worth, true); // spent it first
+  const none = swaps([{ t: 5, id: 2457, rage: null }], [hit(1100, null, 'dodge')], 1e9, 1); assert.equal(none.read, 0); assert.equal(none.dodges[0].worth, true);
+  const f = fake(); for (const c of f.casts) if (c.id === 2457) { f.hits.push({ t: c.t - 50, id: 2, type: 'hit', amt: 0, tgt: 'a', rage: 85 }); c.rage = 25; } const s = score(f, apl);
+  assert.equal(s.stance.lost, 600); assert.ok(advice(s).some(a => a.t === 'Less rage lost to swaps')); assert.equal(s.stance.worst.length, 3); assert.equal(s.parts.op, undefined);
+});
+test('daily job: reads old kills again for the new numbers, and keeps them when there is no time', async () => {
+  const a = await go(mock()), old = structuredClone(a.top); for (const b of Object.values(old.bosses)) for (const p of b.top) delete p.s.stance.lostMin;
+  const b = await go(mock(), { old: structuredClone(old) }); assert.ok(Object.values(b.top.bosses).every(x => x.top.every(p => 'lostMin' in p.s.stance)));
+  let n = 0; const c = await go(mock(), { old, until: 10, now: () => n++ > 40 ? 99 : 0 }); assert.equal(c.top.bosses[3337].top.length, a.top.bosses[3337].top.length);
 });

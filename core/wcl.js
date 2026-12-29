@@ -43,7 +43,7 @@ export class Wcl {
   async events(code, fight, source, type) {
     const out = []; let start = fight.startTime;
     while (start != null) {
-      const d = await this.q(`query($c:String!,$f:[Int],$s:Int,$a:Float,$b:Float){reportData{report(code:$c){events(fightIDs:$f,sourceID:$s,startTime:$a,endTime:$b,dataType:${type},limit:10000,includeResources:${type === 'Casts'},useAbilityIDs:true,useActorIDs:true){data nextPageTimestamp}}}}`, { c: code, f: [fight.id], s: source, a: start, b: fight.endTime });
+      const d = await this.q(`query($c:String!,$f:[Int],$s:Int,$a:Float,$b:Float){reportData{report(code:$c){events(fightIDs:$f,sourceID:$s,startTime:$a,endTime:$b,dataType:${type},limit:10000,includeResources:true,useAbilityIDs:true,useActorIDs:true){data nextPageTimestamp}}}}`, { c: code, f: [fight.id], s: source, a: start, b: fight.endTime });
       const e = d.reportData.report.events; out.push(...e.data); start = e.nextPageTimestamp ?? null;
     }
     return out;
@@ -51,15 +51,16 @@ export class Wcl {
   /** One player's fight in the shape core/score.js reads. The first page of everything comes in one request. */
   async fight(code, fight, actor) {
     const s = fight.startTime, dur = fight.endTime - s, sel = 'fightIDs:$f,startTime:$a,endTime:$b,useAbilityIDs:true,useActorIDs:true';
-    const d = (await this.q(`query($c:String!,$f:[Int],$s:Int,$a:Float,$b:Float){reportData{report(code:$c){casts:events(${sel},sourceID:$s,dataType:Casts,limit:10000,includeResources:true){data nextPageTimestamp} dmg:events(${sel},sourceID:$s,dataType:DamageDone,limit:10000){data nextPageTimestamp} deaths:events(${sel},targetID:$s,dataType:Deaths){data} info:events(${sel},sourceID:$s,dataType:CombatantInfo){data}}}}`, { c: code, f: [fight.id], s: actor.id, a: s, b: fight.endTime })).reportData.report;
+    const d = (await this.q(`query($c:String!,$f:[Int],$s:Int,$a:Float,$b:Float){reportData{report(code:$c){casts:events(${sel},sourceID:$s,dataType:Casts,limit:10000,includeResources:true){data nextPageTimestamp} dmg:events(${sel},sourceID:$s,dataType:DamageDone,limit:10000,includeResources:true){data nextPageTimestamp} deaths:events(${sel},targetID:$s,dataType:Deaths){data} info:events(${sel},sourceID:$s,dataType:CombatantInfo){data}}}}`, { c: code, f: [fight.id], s: actor.id, a: s, b: fight.endTime })).reportData.report;
     const rest = async (p, type) => p.nextPageTimestamp ? [...p.data, ...await this.events(code, { ...fight, startTime: p.nextPageTimestamp }, actor.id, type)] : p.data;
     const c = await rest(d.casts, 'Casts'), h = await rest(d.dmg, 'DamageDone'), died = d.deaths.data.find(x => x.type === 'death' && x.targetID === actor.id);
-    const rage = e => { const r = e.resourceActor === 1 && e.classResources?.find(x => x.type === 1); return r ? (r.max >= 1000 ? r.amount / 10 : r.amount) : null; };
+    const bar = e => e.resourceActor === 1 && e.classResources?.find(x => x.type === 1) || null, part = (r, v) => r && v != null ? (r.max >= 1000 ? v / 10 : v) : null, rage = e => { const r = bar(e); return part(r, r?.amount); };
+    const cost = e => { const r = bar(e); return part(r, r?.cost) ?? undefined; };
     return {
       boss: fight.encounterID, name: BOSS_BY_ID.get(fight.encounterID)?.name || fight.name, player: actor.name, kill: !!fight.kill, dur,
       link: `${HOST}/reports/${code}?fight=${fight.id}&type=damage-done&source=${actor.id}`,
-      casts: c.filter(e => e.type === 'cast' && e.sourceID === actor.id).map(e => ({ t: e.timestamp - s, id: e.abilityGameID, rage: rage(e) })),
-      hits: h.filter(e => e.type === 'damage' && e.sourceID === actor.id).map(e => ({ t: e.timestamp - s, id: e.abilityGameID, type: TYPE[e.hitType] || 'hit', amt: e.amount || 0, tgt: `${e.targetID}.${e.targetInstance || 1}` })),
+      casts: c.filter(e => e.type === 'cast' && e.sourceID === actor.id).map(e => ({ t: e.timestamp - s, id: e.abilityGameID, rage: rage(e), cost: cost(e) })),
+      hits: h.filter(e => e.type === 'damage' && e.sourceID === actor.id).map(e => ({ t: e.timestamp - s, id: e.abilityGameID, type: TYPE[e.hitType] || 'hit', amt: e.amount || 0, tgt: `${e.targetID}.${e.targetInstance || 1}`, rage: rage(e) })),
       death: died && died.timestamp - s < dur - 1500 ? died.timestamp - s : null, gear: d.info?.data.find(x => x.gear)?.gear || null,
     };
   }

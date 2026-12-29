@@ -38,7 +38,7 @@ jobs:
         env:
           WCL_CLIENT_ID: ${{ secrets.WCL_CLIENT_ID }}
           WCL_CLIENT_SECRET: ${{ secrets.WCL_CLIENT_SECRET }}
-          MAX_MINUTES: ${{ inputs.minutes || '320' }}
+          MAX_MINUTES: ${{ inputs.minutes || (github.event_name == 'push' && '25') || '320' }} # an update asked for in a commit is a short one
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - uses: actions/upload-artifact@v4
         with: { name: top, path: 'data/*.json', retention-days: 1 }

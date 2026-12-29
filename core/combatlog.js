@@ -55,7 +55,7 @@ export class LogReader {
     // amount, base amount, overkill, school, resisted, blocked, absorbed, critical, glancing. Older clients leave out the
     // base amount, which moves the flags one field down.
     const d = a ? a.next : at, amt = Number(f[d]) || 0, on = x => x === '1', flag = [f[d + 7], f[d + 8]];
-    p.hits.push({ t, id, type: on(flag[0]) ? 'crit' : on(flag[1]) ? 'glance' : 'hit', amt, tgt: f[5] });
+    p.hits.push({ t, id, type: on(flag[0]) ? 'crit' : on(flag[1]) ? 'glance' : 'hit', amt, tgt: f[5], rage: rageOf(a, guid) });
   }
   close(end, kill) {
     const e = this.enc; this.enc = null;

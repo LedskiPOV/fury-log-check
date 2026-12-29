@@ -46,8 +46,8 @@ export function overperformers(bosses) {
 }
 export const HABITS = {
   bt: ['Bloodthirst per minute', s => s.parts.bt?.you], ww: ['Whirlwind per minute', s => s.parts.ww?.you], dump: ['Heroic Strike + Cleave per minute', s => s.parts.dump?.you], ex: ['Execute pace', s => s.parts.ex?.you],
-  op: ['Dodges used for Overpower', s => s.parts.op?.you], ham: ['Hamstring per minute', s => s.parts.ham?.you], ss: ['Spearing Strike per minute', s => s.parts.ss?.you], rs: ['Reckless Swings per minute', s => s.parts.rs?.you],
-  swaps: ['Stance swaps per minute', s => s.stance.perMin], presses: ['Abilities pressed per minute', s => s.habit?.presses], sunder: ['Sunder Armor per minute', s => s.habit?.sunder], rend: ['Rend per minute', s => s.habit?.rend],
+  op: ['Dodges used for Overpower', s => s.parts.op ? Math.min(100, Math.round(100 * s.parts.op.n / s.parts.op.windows)) : null], ham: ['Hamstring per minute', s => s.parts.ham?.you], ss: ['Spearing Strike per minute', s => s.parts.ss?.you], rs: ['Reckless Swings per minute', s => s.parts.rs?.you],
+  swaps: ['Stance swaps per minute', s => s.stance.perMin], lost: ['Rage lost to swaps per minute', s => s.stance.lostMin], presses: ['Abilities pressed per minute', s => s.habit?.presses], sunder: ['Sunder Armor per minute', s => s.habit?.sunder], rend: ['Rend per minute', s => s.habit?.rend],
   cleaveShare: ['Cleave instead of Heroic Strike', s => s.habit?.cleaveShare], hsRage: ['Rage when Heroic Strike lands', s => s.habit?.hsRage], exWw: ['Whirlwind during Execute', s => s.habit?.exWw], exBt: ['Bloodthirst during Execute', s => s.habit?.exBt], exDump: ['Heroic Strike or Cleave during Execute', s => s.habit?.exDump],
   dwLeft: ['Seconds left at the last Death Wish', s => s.habit?.dwLeft], reck: ['Recklessness used', s => s.habit?.reck], rage: ['Mighty Rage potions', s => s.habit?.rage], sapper: ['Sapper Charges', s => s.habit?.sapper], uptime: ['Time on target', s => s.uptime],
   dur: ['Kill time', s => s.dur, 'outside'], crit: ['Crit rate', s => s.habit?.crit, 'outside'], wf: ['Windfury hits per minute', s => s.habit?.wf, 'outside'],

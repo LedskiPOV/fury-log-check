@@ -1,7 +1,8 @@
 // Scores one fury warrior's fight against the APL benchmark in data/apl.json.
 // Input is a "normalized fight", the same shape whether it came from the Warcraft Logs API or a combat log file:
-//   { boss, name, player, dur, kill, casts: [{t, id, rage|null}], hits: [{t, id, type, amt, tgt}], death|null }
+//   { boss, name, player, dur, kill, casts: [{t, id, rage|null, cost?}], hits: [{t, id, type, amt, tgt, rage?}], death|null }
 // t and dur are milliseconds from the pull. type is hit, crit, glance, block, miss, dodge, parry or immune.
+import { swaps, rageWorth, opWorth, APL_LOST } from './swaps.js';
 export const SCORE_VERSION = 2;
 
 export const SPELL = {
@@ -70,9 +71,8 @@ export function score(f, apl, set = 'yours') {
   for (let i = exT.length - 1; i >= 0; i--) { if (xs - exT[i] < 15000) xs = exT[i]; else break; }
   const exSec = (end - xs) / 1000, exIn = exT.filter(t => t >= xs).length;
 
-  // One Overpower window per dodge, not counting dodges in the same 5 s.
-  let windows = 0, w = -1e9;
-  for (const h of hits) if (h.type === 'dodge' && h.t < xs && h.t - w > 5000) { windows++; w = h.t; }
+  // One Overpower window per dodge, not counting dodges in the same 5 s, and the rage every swap cost.
+  const sw = swaps(casts, hits.filter(h => h.t <= end), xs, targets), windows = sw.dodges.length;
 
   const st = casts.filter(c => [BATTLE, BERSERKER, DEFENSIVE].includes(c.id));
   let visits = 0, empty = 0, full = 0;
@@ -88,7 +88,9 @@ export function score(f, apl, set = 'yours') {
   const parts = {};
   for (const k of ['bt', 'ww', 'dump', 'ham', 'ss', 'rs']) if (ref[k] > 0.4) parts[k] = { you: r2(you[k]), apl: r2(ref[k]), unit: 'per min' };
   // Overpower is judged on the dodges this player got, since the number of dodges depends on gear.
-  if (windows) parts.op = { you: Math.min(100, Math.round(100 * of('op').filter(c => c.t < xs).length / windows)), apl: 100, unit: '% of dodges', n: n('op'), windows };
+  // Only the ones worth a swap count: at high rage the swap throws away more than the Overpower gives.
+  const good = sw.dodges.filter(d => d.worth), hit = good.filter(d => d.used).length;
+  if (good.length) parts.op = { you: Math.round(100 * hit / good.length), apl: 100, unit: '% of dodges worth it', n: n('op'), hit, good: good.length, bait: sw.dodges.filter(d => d.used && !d.worth).length, windows };
   // The APL casts its Executes in the last 20% of the fight.
   if (exSec >= 6) parts.ex = { you: r2(exIn / exSec * 60), apl: r2(ref.ex * 5), unit: 'per min in Execute', n: exIn };
 
@@ -112,7 +114,9 @@ export function score(f, apl, set = 'yours') {
     dps: Math.round(total / (f.dur / 1000)), aplDps: Math.round(ref.dps), score: null,
     targets: r1(targets), uptime: Math.round(100 * (1 - off / end)), death: f.death ? sec(f.death) : null, execAt: xs < end ? sec(xs) : null,
     parts, sunder: n('sun'), sapper: n('sap'),
-    stance: { perMin: r1(st.length / onMin), visits, empty, full },
+    stance: { perMin: r1(st.length / onMin), visits, empty, full, read: sw.read, lost: Math.round(sw.lost), lostMin: sw.read ? r1(sw.lost / mins * sw.all / sw.read) : null, limit: Math.round(sw.limit),
+      how: sw.how, // how this log shows rage: swaps read at the 25 you keep, swaps read above it, rage per 1000 white damage still to come
+      worst: sw.list.filter(x => x.lost >= 15).sort((a, b) => b.lost - a.lost).slice(0, 3).map(x => [sec(x.t), Math.round(x.from), Math.round(x.lost), x.to === BATTLE ? 1 : 0]) },
     cds: { dw: of('dw').map(c => sec(c.t)), reck: of('reck').map(c => sec(c.t)), rage: of('rage').map(c => sec(c.t)) },
     by, habit, quiet: quiet.slice(0, 40),
   };
@@ -131,13 +135,16 @@ export function rate(s, apl, limit = 1) {
     const cap = k === 'op' ? 1 : limit;
     p.ratio = Math.min(1, p.you / (p.apl * cap));
     let w = worth[k] ?? PER_CAST[k] * p.apl;
-    if (k === 'op') w = PER_CAST.op * p.windows / (s.dur / 60);
+    if (k === 'op') w = (p.good != null ? opWorth(s.targets) * p.good : 60 * PER_CAST.op * p.windows) / s.dur;
     if (k === 'ham' && s.targets > 1) w *= Math.max(0, 2 - s.targets);
     got += w * p.ratio; max += w; p.dps = Math.round(w * (1 - p.ratio));
   }
   s.score = max ? Math.round(100 * got / max) : null; s.limit = limit;
   return s;
 }
+
+/** DPS lost to rage thrown away in stance swaps, over what v5 loses itself. */
+export const swapCost = s => s.stance.lostMin == null ? null : { dps: s.stance.lostMin / 60 * rageWorth(s.targets), over: Math.max(0, s.stance.lostMin - APL_LOST) / 60 * rageWorth(s.targets) };
 
 /** Plain-language things to fix, biggest first. */
 export function advice(s) {
@@ -149,7 +156,7 @@ export function advice(s) {
     ww: 'Use it on cooldown, during Execute too.',
     dump: s.targets > 1.5 ? 'With 2+ targets, queue Cleave from 25 rage.' : 'Queue Heroic Strike from 35 rage.',
     ex: 'Press Execute at once in the last 20%. Do not pool rage.',
-    op: `You used ${s.parts.op?.you}% of the dodges you got. Swap for one at 35 rage or less.`,
+    op: s.parts.op?.good != null ? `You used ${s.parts.op.hit} of the ${s.parts.op.good} dodges worth a swap. Swap at ${s.stance.limit} rage or less here, or spend the rest first.` : `You used ${s.parts.op?.you}% of the dodges you got.`,
     ham: 'Use it in empty globals while Bloodthirst and Whirlwind are both on cooldown. It procs Windfury.',
     ss: 'Use it while both main cooldowns are away, at 35 rage or less.',
     rs: 'Press it before Hamstring when both main cooldowns are away.',
@@ -157,6 +164,8 @@ export function advice(s) {
   for (const [k, p] of Object.entries(s.parts)) if (p.dps >= 2 && p.ratio < 0.93)
     out.push({ k, dps: p.dps, t: `More ${LABEL[k]}`, d: why[k] });
   if (s.stance.visits >= 4 && s.stance.empty / s.stance.visits > 0.1) out.push({ k: 'battle', dps: 1, t: `${s.stance.empty} of ${s.stance.visits} Battle Stance trips used nothing`, d: 'Only swap when Overpower, Spearing Strike or Rend is ready to press.' });
+  const cost = swapCost(s);
+  if (cost?.over >= 3) { const w = s.stance.worst?.[0]; out.push({ k: 'zerk', dps: Math.round(cost.over), t: 'Less rage lost to swaps', d: `Swaps cost you ${s.stance.lost} rage. ${w ? `The worst was at ${mmss(w[0])}, with about ${w[1]} rage. ` : ''}You keep 25, so spend the rest before you swap.` }); }
   const dw = s.cds.dw;
   if (!dw.length) out.push({ k: 'dw', dps: 20, t: 'No Death Wish', d: 'Use it once per kill, timed to end with the boss.', kind: 'estimated' });
   else if (s.kill && s.dur - dw.at(-1) < 28) out.push({ k: 'dw', dps: 4, t: `Death Wish with ${s.dur - dw.at(-1)}s left`, d: 'It lasts 30s, so part of it was wasted. Aim for 35 to 40s left.', kind: 'estimated' });

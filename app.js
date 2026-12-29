@@ -1,5 +1,6 @@
 import { BOSSES, BOSS_BY_ID } from './core/bosses.js';
-import { score, rate, advice, aplAt, middle, median, mmss, LABEL } from './core/score.js';
+import { score, rate, advice, aplAt, middle, median, mmss, LABEL, swapCost } from './core/score.js';
+import { APL_LOST } from './core/swaps.js';
 import { HABITS } from './core/trends.js';
 import { readLog } from './core/combatlog.js';
 import { Wcl, parseLink, parseCharacter, parseGuild, playerKey, connect, finishConnect } from './core/wcl.js';
@@ -76,7 +77,7 @@ function other() { // what the third column stands for
   const m = middle(list.map(x => x.s)); return m ? { name: 'Top 10', s: m } : null;
 }
 const ORDER = ['bt', 'ww', 'dump', 'ex', 'op', 'ham', 'ss', 'rs'];
-const UNIT = { op: 'share of dodges used', ex: 'per minute in Execute' };
+const UNIT = { op: 'share of worthwhile dodges used', ex: 'per minute in Execute' };
 const hero = (b, inner, cls = '') => `<div class="card hero ${cls}"><div class="bg" style="background-image:url(${art(b.id, 'tile')})"></div><div class="hin">${inner}</div></div>`;
 const head = (cols) => `<div class="ab h"><i></i><i></i><i class="bar" style="background:none"></i>${cols.map(c => `<span>${esc(c)}</span>`).join('')}</div>`;
 
@@ -109,9 +110,14 @@ function drawTrends() {
   ${t.steady?.length ? `<div class="card" style="margin-top:20px"><h3>Above the rest again and again</h3><p class="soft" style="margin-top:6px">Players with three or more ranked kills, all in the data so far. With this many players, the best few look good by luck alone, so only “stands out” is worth copying.</p><div class="scroll"><table><thead><tr><th></th><th>Player</th><th>Kills</th><th>Above the middle</th><th>On average</th><th></th></tr></thead><tbody>${t.steady.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.player)} <span class="soft">${esc(p.region)}</span></td><td>${p.kills}</td><td>${p.above} of ${p.kills}</td><td><b>${signed(p.over)}</b></td><td>${p.sure >= 4 ? '<b>stands out</b>' : '<span class="soft">could be luck</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
   <div class="card" style="margin-top:20px"><h3>Best single kills</h3><ul class="ov">${t.over.slice(0, 12).map(o => { const d = apart(o); return `<li>${pic(art(o.boss, 'icon'), '?')}<div><b><a href="${esc(o.link)}">${esc(o.player)}</a></b><small>${esc(BOSS_BY_ID.get(o.boss)?.name)}, rank ${o.rank}${o.weapons?.[0] ? `, ${esc(o.weapons.filter(Boolean).join(' and '))}` : ''}</small>${d.length ? `<ul>${d.map(x => `<li>${esc(x.label)}: <b>${n1(x.v)}</b>, others ${n1(x.m)}</li>`).join('')}</ul>` : ''}</div><div class="num"><b>${signed(o.over)}</b><small>over this boss’s middle</small><small>${o.dps} DPS, sim ${o.sim}</small></div></li>`; }).join('')}</ul></div>`);
 }
+// Swaps, the rage they threw away and what that is worth, next to the top 10 on this boss.
 function stances(f) {
-  const s = f.stance, row = (n, t) => `<div class="st"><b>${n}</b><span>${t}</span></div>`;
-  return `<div class="card"><h3>${icon('battle', 's')}Stance swaps</h3>${row(s.perMin, 'swaps a minute')}${row(s.visits, 'trips to Battle Stance')}${row(s.full, 'trips with 2 or more abilities used')}${row(s.empty, 'trips with nothing used')}</div>`;
+  const s = f.stance, c = swapCost(f), op = f.parts.op, row = (n, t, cls = '') => `<div class="st ${cls}"><b>${n}</b><span>${t}</span></div>`;
+  const them = median(ten(boss).map(p => p.s.stance.lostMin)), tone = c && (c.over >= 12 ? 'bad' : c.over >= 3 ? 'mid' : 'good');
+  return `<div class="card"><h3>${icon('battle', 's')}Stance swaps</h3>${c ? row(s.lost, `rage lost to swaps, about <strong>${Math.round(c.dps)} DPS</strong>`, tone) + `<p class="soft vs">${n1(s.lostMin)} a minute. ${them != null ? `Top 10: ${n1(them)}. ` : ''}v5: ${APL_LOST}.</p>` : ''}
+    ${row(s.visits, `trips to Battle Stance${s.empty ? `, ${s.empty} with nothing used` : ''}`)}${op?.good != null ? row(`${op.hit}/${op.good}`, `Overpowers worth the swap that you took${op.windows > op.good ? `. ${op.windows - op.good} more came at too much rage` : ''}`) + (op.bait ? row(op.bait, `Overpower${op.bait > 1 ? 's' : ''} taken above ${s.limit} rage, which cost more than ${op.bait > 1 ? 'they' : 'it'} gave`, 'mid') : '') : ''}
+    ${s.worst?.length ? `<p class="soft vs">Worst swaps: ${s.worst.map(([t, from, lost]) => `${mmss(t)} (${from} rage, ${lost} lost)`).join(', ')}.</p>` : ''}
+    ${c ? '<p class="soft vs">You keep 25 rage in a swap. The loss is read from the last event before it, so it can be a few rage off.</p>' : '<p class="soft vs">This log has no rage in it, so the rage lost to swaps cannot be read.</p>'}</div>`;
 }
 function drawDetail() {
   const b = BOSS_BY_ID.get(boss), f = best(set(), boss), o = other(), list = ten(boss);
@@ -158,7 +164,7 @@ function drawRoster() {
 
 function drawBoard() {
   const list = ten(boss), mine = best(set(), boss), b = BOSS_BY_ID.get(boss);
-  $('board').innerHTML = `<div class="card"><h2>Top 10 on ${esc(b.name)}</h2>` + (list.length ? `<p class="soft" style="margin-top:6px">Abilities are per minute, Overpower is the share of dodges used. “vs v5” is their DPS against v5 simmed in their own gear. Updated ${esc(new Date(top.bosses[boss].at || top.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }))}, refreshed daily.</p><div class="scroll"><table>${thead('')}<tbody>${mine ? line('You', esc(mine.player), mine, '', true) : ''}${list.map((p, i) => line(p.rank, `<a href="${esc(p.s.link)}">${esc(p.player)}</a> <span class="soft">${esc(p.region)}</span>`, p.s, `${mine ? `<button data-vs="${esc(p.key)}">Compare</button> ` : ''}<button data-pin="${i}">${isPinned({ ...p, name: p.player }) ? 'Unpin' : 'Pin'}</button>`, false, p.sim?.dps)).join('')}</tbody></table></div>`
+  $('board').innerHTML = `<div class="card"><h2>Top 10 on ${esc(b.name)}</h2>` + (list.length ? `<p class="soft" style="margin-top:6px">Abilities are per minute, Overpower is the share of dodges worth a swap that were used. “vs v5” is their DPS against v5 simmed in their own gear. Updated ${esc(new Date(top.bosses[boss].at || top.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }))}, refreshed daily.</p><div class="scroll"><table>${thead('')}<tbody>${mine ? line('You', esc(mine.player), mine, '', true) : ''}${list.map((p, i) => line(p.rank, `<a href="${esc(p.s.link)}">${esc(p.player)}</a> <span class="soft">${esc(p.region)}</span>`, p.s, `${mine ? `<button data-vs="${esc(p.key)}">Compare</button> ` : ''}<button data-pin="${i}">${isPinned({ ...p, name: p.player }) ? 'Unpin' : 'Pin'}</button>`, false, p.sim?.dps)).join('')}</tbody></table></div>`
     : '<p class="soft" style="margin-top:10px">This boss fills in after the next update from Warcraft Logs.</p>') + '</div>';
 }
 function draw() { const t = $('addlink')?.value, tr = view === 'trends'; drawStrip(); for (const i of ['detail', 'group', 'board']) $(i).hidden = tr; $('trends').hidden = !tr; if (tr) drawTrends(); drawDetail(); drawGroup(); drawRoster(); drawBoard(); if (t) $('addlink').value = t; loadPins(); }
