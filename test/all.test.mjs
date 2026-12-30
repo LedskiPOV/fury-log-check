@@ -120,6 +120,7 @@ test('Overpower: dodges at high rage are not held against anyone, and less so on
   assert.deepEqual([one(30, 1), one(45, 1), one(80, 1), one(30, 2), one(45, 2)], [true, true, false, true, false]);
   assert.equal(swaps([zerk], [hit(1000, 80), hit(1100, null, 'dodge'), hit(3000, 30)], 1e9, 2).dodges[0].worth, true); // spent it first
   const none = swaps([{ t: 5, id: 2457, rage: null }], [hit(1100, null, 'dodge')], 1e9, 1); assert.equal(none.read, 0); assert.equal(none.dodges[0].worth, true);
+  assert.equal(score(fake({ op: 0 }), apl).stance.lostMin, 0); // no swaps, so nothing lost
   const f = fake(); for (const c of f.casts) if (c.id === 2457) { f.hits.push({ t: c.t - 50, id: 2, type: 'hit', amt: 0, tgt: 'a', rage: 85 }); c.rage = 25; } const s = score(f, apl);
   assert.equal(s.stance.lost, 600); assert.ok(advice(s).some(a => a.t === 'Less rage lost to swaps')); assert.equal(s.stance.worst.length, 3); assert.equal(s.parts.op, undefined);
 });

@@ -114,7 +114,7 @@ export function score(f, apl, set = 'yours') {
     dps: Math.round(total / (f.dur / 1000)), aplDps: Math.round(ref.dps), score: null,
     targets: r1(targets), uptime: Math.round(100 * (1 - off / end)), death: f.death ? sec(f.death) : null, execAt: xs < end ? sec(xs) : null,
     parts, sunder: n('sun'), sapper: n('sap'),
-    stance: { perMin: r1(st.length / onMin), visits, empty, full, read: sw.read, lost: Math.round(sw.lost), lostMin: sw.read ? r1(sw.lost / mins * sw.all / sw.read) : null, limit: Math.round(sw.limit),
+    stance: { perMin: r1(st.length / onMin), visits, empty, full, read: sw.read, lost: Math.round(sw.lost), lostMin: !sw.all ? 0 : sw.read ? r1(sw.lost / mins * sw.all / sw.read) : null, limit: Math.round(sw.limit),
       how: sw.how, // how this log shows rage: swaps read at the 25 you keep, swaps read above it, rage per 1000 white damage still to come
       worst: sw.list.filter(x => x.lost >= 15).sort((a, b) => b.lost - a.lost).slice(0, 3).map(x => [sec(x.t), Math.round(x.from), Math.round(x.lost), x.to === BATTLE ? 1 : 0]) },
     cds: { dw: of('dw').map(c => sec(c.t)), reck: of('reck').map(c => sec(c.t)), rage: of('rage').map(c => sec(c.t)) },
